@@ -230,6 +230,10 @@ Every changed cell is listed in the **Corrections** tab (old and new value) and
 summed up in Selection History. Uploaded documents stay where they are in Drive;
 their links do not change.
 
+**Opening an institution.** In the Selection overview, the name of each
+institution is a link: click it (or the *Open* button at the end of the row) to
+open the list of its applicants.
+
 **EPWP national targets.** The process must be fair, transparent and
 auditable, and meet the national targets: **60% youth** (18 to 35), **55% women**
 and **2% persons with disabilities**. The Selection screen measures them at

@@ -325,6 +325,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 .table-wrap td.num.strong { font-weight: 800; }
 .sel-table td:first-child { min-width: 220px; }
 .sel-open { min-height: 36px; padding: 4px 14px; font-size: 14px; }
+.sel-name { color: var(--green-900); text-decoration: underline; text-decoration-color: var(--green-700); text-underline-offset: 3px; }
+.sel-name:hover, .sel-name:focus { color: var(--green-700); text-decoration-thickness: 2px; }
 .sel-h2 { margin: 28px 0 4px; font-size: 19px; color: var(--green-900); }
 /* National targets */
 .targets { margin-top: 16px; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
@@ -3249,8 +3251,15 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       var tr = document.createElement('tr');
       var name = addCell(tr, i.name, [i.local.replace(/ (Local|Metropolitan) Municipality$/, ''), all ? i.district : ''].filter(String).join(', '));
       name.firstChild.nodeValue = '';
+      // The name opens the institution's applicants, like the Open button.
       var b = document.createElement('strong');
-      b.textContent = i.name;
+      var link = document.createElement('a');
+      link.href = '#';
+      link.className = 'sel-name';
+      link.textContent = i.name;
+      link.title = 'Open the applicants for ' + i.name;
+      link.addEventListener('click', function (e) { e.preventDefault(); openInstitution(i); });
+      b.appendChild(link);
       name.insertBefore(b, name.firstChild);
       if (i.takesFrom) {
         var t = document.createElement('span');
