@@ -199,6 +199,18 @@ The rules the system enforces:
   that were not on the application form, or that had too few applicants.
 - **Download to Excel** on an institution gives its applicants with their status.
 
+**Corrections to the data.** Molteno Hosp (Inxuba Yethemba), Sterkstroom Hosp
+(Enoch Mgijima) and Dordrecht Hosp (Emalahleni) are in Chris Hani District; the
+facility list also had them under Joe Gqabi. Their posts (6 each) are now counted
+in Chris Hani (119 posts; Joe Gqabi 60; the total stays 611). On the first
+request after this Apps Script version is deployed, the system moves, once:
+applicants recorded in Joe Gqabi who live in one of those three municipalities
+(or chose one of the three hospitals without a Joe Gqabi municipality) to Chris
+Hani, and any status or target reason already given at the three hospitals.
+Every changed cell is listed in the **Corrections** tab (old and new value) and
+summed up in Selection History. Uploaded documents stay where they are in Drive;
+their links do not change.
+
 **EPWP national targets.** The process must be fair, transparent and
 auditable, and meet the national targets: **60% youth** (18 to 35), **55% women**
 and **2% persons with disabilities**. The Selection screen measures them at

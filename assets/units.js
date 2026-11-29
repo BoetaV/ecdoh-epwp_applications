@@ -108,15 +108,6 @@ window.EPWP_UNITS = {
    "Maclear Hospital",
    "Taylor Bequest Elundini"
   ],
-  "Emalahleni Local Municipality": [
-   "Dordrecht Hosp"
-  ],
-  "Enoch Mgijima Local Municipality": [
-   "Sterkstroom Hosp"
-  ],
-  "Inxuba Yethemba Local Municipality": [
-   "Molteno Hosp"
-  ],
   "Senqu Local Municipality": [
    "Jamestown Hosp",
    "Lady Grey Hosp"
