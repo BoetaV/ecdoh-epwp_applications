@@ -972,6 +972,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
           <label for="sel-from">Applicants</label>
           <select id="sel-from">
             <option value="institution">Applied for this institution</option>
+            <option value="direct" hidden>Applied for this institution directly</option>
+            <option value="drawn" hidden>Drawn from the nearby facility</option>
             <option value="district">Everyone living in the district</option>
           </select>
         </div>
@@ -3253,8 +3255,15 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       if (i.takesFrom) {
         var t = document.createElement('span');
         t.className = 'takes';
-        t.textContent = 'Will take applications from ' + i.takesFrom;
+        t.textContent = i.onForm ? 'Also draws from ' + i.takesFrom + (i.direct !== undefined ? ': ' + num(i.direct) + ' direct, ' +
+          num(i.drawn) + ' drawn' : '') + ' (direct applicants first)' : 'Will take applications from ' + i.takesFrom;
         name.appendChild(t);
+        if (i.note && i.onForm) t.title = i.note;
+      } else if (i.note) {
+        var nt = document.createElement('span');
+        nt.className = 'flag';
+        nt.textContent = i.note;
+        name.appendChild(nt);
       } else if (!i.onForm) {
         var f = document.createElement('span');
         f.className = 'flag';
@@ -3890,7 +3899,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         }).join(' | ')], (function (pl) { return [pl.shortlist, pl.sl.youth, pl.sl.women, pl.sl.pwd]; })(shortlistPlan([i])),
         (function (c) { return c ? [c.online, pctOfN(c.online, c.n).replace('%', ''), c.paper, pctOfN(c.paper, c.n).replace('%', ''),
           c.onlineQ, c.paperQ, c.haveOnline, c.havePaper] : ['', '', '', '', '', '', '', '']; })(channelSplit(i)),
-        (function (pl, on) { return [on.n, on.youth, on.women, on.pwd, shortText(pl, on)]; })(shortlistPlan([i]), onShortlist(i.groups)));
+        (function (pl, on) { return [on.n, on.youth, on.women, on.pwd, shortText(pl, on)]; })(shortlistPlan([i]), onShortlist(i.groups)),
+        [i.direct !== undefined ? i.direct : '', i.drawn !== undefined ? i.drawn : '', i.note || '']);
     }).concat((out.reserved || []).map(function (r) {
       return [r.district, 'Reserved for further allocation' + (r.removed ? ' (duplicate line "' + r.removed + '" removed)' : ''),
         r.allocatedTo ? 'Allocated to ' + r.allocatedTo : '', r.allocatedTo ? 0 : r.posts, '', '', '', '', '', '', '', '', '', '', '', '-', ''];
@@ -3908,8 +3918,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         'Reasons targets not met', 'To shortlist (3 per post)', 'To shortlist: youth', 'To shortlist: women', 'To shortlist: with a disability',
         'Online applications', 'Online %', 'Paper applications', 'Paper %', 'To shortlist: online', 'To shortlist: paper',
         'On the shortlist: online', 'On the shortlist: paper', 'On the shortlist', 'On the shortlist: youth', 'On the shortlist: women',
-        'On the shortlist: with a disability', 'Shortlist criteria'],
-      numeric: [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0],
+        'On the shortlist: with a disability', 'Shortlist criteria', 'Applied directly', 'Drawn from nearby facility', 'Note'],
+      numeric: [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0],
       rows: rows.map(function (r) { return r.map(String); }),
       before: [criteriaSheet(out.scope + ' (' + out.institutions.length + ' institutions)', out.generated, scopePlan, scopeOn,
         sumGroups(out.institutions.map(function (i) { return i.groups && i.groups.Selected; })))],
@@ -3939,7 +3949,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     $('sel-detail').hidden = false;
     $('sel-search').value = '';
     resetPoolFilters();
-    $('sel-from').value = inst.onForm || inst.takesFrom ? 'institution' : 'district';
+    var draws = !!(inst.onForm && inst.takesFrom);
+    var fromSel = $('sel-from');
+    fromSel.options[0].text = draws ? 'Applied directly and drawn from ' + inst.takesFrom : 'Applied for this institution';
+    fromSel.options[1].hidden = fromSel.options[2].hidden = !draws;
+    fromSel.options[1].text = 'Applied for ' + inst.name + ' directly';
+    fromSel.options[2].text = 'Drawn from ' + (inst.takesFrom || 'the nearby facility');
+    fromSel.value = inst.onForm || inst.takesFrom ? 'institution' : 'district';
     $('sel-pool-body').innerHTML = '';
     renderInstHead();
     window.scrollTo(0, 0);
@@ -3967,8 +3983,15 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var warn = $('sel-inst-warn');
     var shared = i.sharesWith && i.sharesWith.length ? i.sharesWith.join(', ') : '';
     var msg = '';
-    if (i.takesFrom) {
+    if (i.takesFrom && i.onForm) {
+      msg = 'Fewer people applied for ' + i.name + ' than needed, so it also draws applicants from ' + i.takesFrom + ' (nearby). ' +
+        'Applicants who chose ' + i.name + ' get preference: they are listed first, and someone drawn from ' + i.takesFrom +
+        ' can only be shortlisted, put on reserve or selected once every direct applicant has a status. ' +
+        (i.direct !== undefined ? num(i.direct) + ' applied directly, ' + num(i.drawn) + ' can be drawn. ' : '');
+    } else if (i.takesFrom) {
       msg = i.name + ' was not on the application form. It will take applications from ' + i.takesFrom + ' (nearby). ';
+    } else if (i.note) {
+      msg = i.note + ' ';
     } else if (!i.onForm) {
       msg = 'Applicants could not choose ' + i.name + ' on the application form, so nobody applied for it directly. ' +
         'Choose from everyone living in the district. ';
@@ -4074,7 +4097,11 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     if (c.none) parts.push(num(c.none) + ' not reviewed');
     SEL_STATUSES.forEach(function (st) { if (c[st]) parts.push(num(c[st]) + ' ' + st.toLowerCase()); });
     if (c.elsewhere) parts.push(num(c.elsewhere) + ' already with a status at another institution');
-    var who = out.from === 'district' ? 'living in ' + out.institution.district : 'applied for ' + out.institution.name;
+    var who = out.from === 'district' ? 'living in ' + out.institution.district :
+      out.from === 'direct' ? 'applied for ' + out.institution.name + ' directly' :
+      out.from === 'drawn' ? 'applied for ' + out.institution.takesFrom + ' and can be drawn' :
+      out.institution.onForm && out.institution.takesFrom ? 'for ' + out.institution.name + ' (' + num(c.direct || 0) + ' applied directly, ' +
+        num(c.drawn || 0) + ' drawn from ' + out.institution.takesFrom + ')' : 'applied for ' + out.institution.name;
     $('sel-pool-summary').textContent = num(c.all) + ' applicant' + (c.all === 1 ? '' : 's') + ' ' + who +
       (parts.length ? ': ' + parts.join(', ') : '') + '.' + (out.total !== c.all ? ' ' + num(out.total) + ' match.' : '');
     var body = $('sel-pool-body');
@@ -4115,7 +4142,14 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     addCell(tr, r.cell, '', true);
     addCell(tr, shortLocal(r.local));
     addCell(tr, r.ward, '', true);
-    addCell(tr, r.facility);
+    var fc = addCell(tr, r.facility);
+    if (r.drawn) {
+      var dr = document.createElement('span');
+      dr.className = 'flag';
+      dr.textContent = 'Drawn to make up numbers';
+      dr.title = 'Applied for ' + r.facility + '. Applicants who chose this institution get preference.';
+      fc.appendChild(dr);
+    }
     var q = addCell(tr, r.qualification);
     if (!r.qualificationListed) {
       var f = document.createElement('span');
@@ -4454,7 +4488,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             r.channel, r.paperDocs, r.idDoc, r.resultsDoc,
             (r.docs && r.docs.id) || 'Not checked', (r.docs && r.docs.results) || 'Not checked', (r.docs && r.docs.note) || '',
             (r.docs && r.docs.by) || '', (r.docs && r.docs.on) || '', r.receivedAt || '', r.dateReceived || '',
-            r.groups && r.groups.youth ? 'Yes' : 'No', r.groups && r.groups.women ? 'Yes' : 'No', r.groups && r.groups.pwd ? 'Yes' : 'No'];
+            r.groups && r.groups.youth ? 'Yes' : 'No', r.groups && r.groups.women ? 'Yes' : 'No', r.groups && r.groups.pwd ? 'Yes' : 'No',
+            r.drawn ? 'Drawn from ' + r.facility : 'Applied directly'];
         });
         downloadBlob(buildXlsx({
           sheet: 'Applicants', title: 'EPWP selection - ' + out.institution.name, scope: out.institution.district,
@@ -4462,13 +4497,14 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             'Surname', 'ID number', 'Gender', 'Age', 'Disability', 'Cellphone', 'Home address', 'District', 'Local municipality', 'Ward',
             'Applied for', 'Qualification', 'Advertised qualification', 'How applied', 'Paper documents', 'ID document', 'Proof of results',
             'ID document check', 'Proof of results check', 'Check note', 'Checked by', 'Checked on', 'Paper form handed in at',
-            'Paper form received on', 'Youth (18 to 35)', 'Woman', 'Person with a disability'],
+            'Paper form received on', 'Youth (18 to 35)', 'Woman', 'Person with a disability', 'Applied directly or drawn'],
           links: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1],
           numeric: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
           rows: rows,
           before: [criteriaSheet(out.institution.name + ', ' + out.institution.district + ' (' + num(out.institution.posts) + ' posts)',
             (selData && selData.generated) || todayIso(), crit.plan, crit.on, crit.selected,
-            [['', '', '', '', ''], ['THIS LIST', (out.from === 'district' ? 'Everyone living in the district' : 'Applicants for this institution') +
+            [['', '', '', '', ''], ['THIS LIST', (out.from === 'district' ? 'Everyone living in the district' : out.from === 'direct' ?
+              'Applied for this institution directly' : out.from === 'drawn' ? 'Drawn from ' + out.institution.takesFrom : 'Applicants for this institution') +
               (shown.length ? '; filters: ' + shown.join(', ') : '; no filters') + '. ' + num(out.rows.length) + ' applicant' + (out.rows.length === 1 ? '' : 's') + '.', '', '', '']])]
         }), 'EPWP_Selection_' + fileSafe(out.institution.name) + (out.from === 'district' ? '_whole_district' : '') + '_' + todayIso() + '.xlsx');
       }).catch(function () {
@@ -4763,6 +4799,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       'Only staff with Selection access could change a status or check documents; everyone else could only view. District staff only see their own district.',
       'Nobody could be selected before both the ID document and the proof of results were verified (from the upload for online applicants, from the paper file for paper applicants).',
       'No institution could have more people selected than its posts, and an applicant could be shortlisted, selected or on reserve at only one institution at a time.',
+      'Where an institution with too few applicants draws applicants from a nearby facility, those who chose the institution itself had preference: someone drawn from the nearby facility could only be shortlisted, put on reserve or selected once every direct applicant had a status.',
       '"Not suitable" and "Withdrawn" required a reason. A selection that made the youth or women target unreachable required a reason for the target not being met.',
       'Every change (status, document check, target reason) is kept with who made it and when, in the Selections, Document Checks, Target Reasons and Selection History tabs of the Google Sheet. The Applications master list is never changed by selection.'
   ];
@@ -4945,7 +4982,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var r = auditPdf('EPWP General Worker recruitment: audit report', i.name + ', ' + i.district, generated, who, logo);
     var g = i.groups || {};
     var apps = { n: i.applications, youth: i.youth, women: i.women, pwd: i.disabled };
-    r.heading('1. The process at a glance', (i.takesFrom ? 'Not on the application form; takes applications from ' + i.takesFrom + '. ' : '') +
+    r.heading('1. The process at a glance', (i.takesFrom && i.onForm ? 'Also draws applicants from ' + i.takesFrom + ' (' + num(i.direct || 0) +
+      ' applied directly, ' + num(i.drawn || 0) + ' drawn); direct applicants had preference. ' :
+      i.takesFrom ? 'Not on the application form; takes applications from ' + i.takesFrom + '. ' : '') + (i.note && !i.takesFrom ? i.note + ' ' : '') +
       (i.sharesWith && i.sharesWith.length ? 'Shares applicants with ' + i.sharesWith.join(', ') + '.' : ''));
     r.kpis([
       ['Posts', num(i.posts), ''],

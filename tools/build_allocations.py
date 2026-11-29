@@ -124,8 +124,10 @@ with SRC.open(encoding="cp1252", newline="") as fh:
                 raise SystemExit(f'{name}: takes applications from "{takes}", which is not a facility on the form.')
             takes = th[1]
             local = local or th[2]
-            borrowing.append(f"{district}: {name} takes applications from {takes}")
-        rows.append([district, name, posts, facility, local, takes])
+            borrowing.append(f"{district}: {name} {'also draws applicants from' if facility else 'takes applications from'} {takes}")
+        note_col = next((c for c in reader.fieldnames if c and c.strip().lower() == "note"), None)
+        note = re.sub(r"\s+", " ", (row.get(note_col) or "") if note_col else "").strip()
+        rows.append([district, name, posts, facility, local, takes, note])
 
 total = sum(r[2] for r in rows)
 kept = sum(r[1] for r in open_reserved)
@@ -136,7 +138,7 @@ gs = GS.read_text(encoding="utf-8")
 a, b = gs.index(BEGIN), gs.index(END)
 gs = (gs[:a] + BEGIN
       + "\n// [district, institution, posts, facility on the application form, local municipality,\n"
-      + "// takes applications from (a nearby facility on the form)]\nvar ALLOCATIONS = "
+      + "// takes applications from (a nearby facility on the form), note]\nvar ALLOCATIONS = "
       + json.dumps(rows, ensure_ascii=False, separators=(",", ":")) + ";\n"
       + "// Posts not yet given to an institution: [district, posts, duplicate line removed, same hospital as,\n"
       + "// reason, allocated to, allocated on]\nvar RESERVED_POSTS = "

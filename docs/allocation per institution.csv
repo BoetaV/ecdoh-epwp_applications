@@ -1,4 +1,4 @@
-District;Facility Name;Allocation;Aplication from
+District;Facility Name;Allocation;Aplication from;Note
 Alfred Nzo District;Khotsong Hospital ;6;
 Alfred Nzo District;Madzikane Kazulu Hospital;8;
 Alfred Nzo District;Maluti CHC;3;
@@ -40,14 +40,14 @@ Chris Hani;All Saints Hospital;6;
 Chris Hani;Glen Grey Hospital;6;
 Chris Hani;Cala Hosp;6;
 Chris Hani;Komani Hospitals;6;
-Chris Hani;Kuyasa CHC;3;
+Chris Hani;Kuyasa CHC;3;Cofimvaba Hosp;Applicants who chose Kuyasa CHC get preference over those drawn from Cofimvaba Hosp to make up the numbers.
 Chris Hani;Martje Venter Hospital ;6;
 Chris Hani;Ngcobo CHC;3;
 Chris Hani;Ngonyama CHC;3;
 Chris Hani;Nomzamo CHC;3;
 Chris Hani;Thornhill CHC;3;
 Chris Hani;Whittlesea CHC;3;
-Chris Hani;Wilhelm Stahl ;6;
+Chris Hani;Wilhelm Stahl ;6;;No other facility to draw applicants from. Head Office Committee to advise.
 Chris Hani;Z Dalasile CHC;3;
 Chris Hani;Cofimvaba Hosp;6;
 Chris Hani;Cradock Hosp;6;
@@ -69,7 +69,7 @@ Joe Gqabi;Steynsbyurg ;6;
 Joe Gqabi;Taylor Bequest Elundini;6;
 Joe Gqabi;Jamestown Hosp;6;
 Joe Gqabi;L Grey Hosp;6;
-Joe Gqabi;Umlamli Hosp;6;
+Joe Gqabi;Umlamli Hosp;6;Empilisweni Hospital;Applicants who chose Umlamli Hosp get preference over those drawn from Empilisweni Hospital to make up the numbers.
 N Mandela Bay MM;Central CHC;3;
 N Mandela Bay MM;Gqebera CHC;3;
 N Mandela Bay MM;Korsten CHC;3;

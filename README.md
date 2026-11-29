@@ -199,6 +199,25 @@ The rules the system enforces:
   that were not on the application form, or that had too few applicants.
 - **Download to Excel** on an institution gives its applicants with their status.
 
+**Institutions with fewer applications than posts.**
+
+| Institution | Arrangement |
+|---|---|
+| Kuyasa CHC (Chris Hani, Enoch Mgijima) | Also draws applicants from **Cofimvaba Hosp**; applicants who chose Kuyasa get preference |
+| Umlamli Hosp (Joe Gqabi, Walter Sisulu) | Also draws applicants from **Empilisweni Hospital**; applicants who chose Umlamli get preference |
+| Wilhelm Stahl (Chris Hani, Enoch Mgijima) | No other facility to draw applicants from. Head Office Committee to advise (shown as a note) |
+
+Preference is applied by the system: in the list, direct applicants come before
+those drawn from the nearby facility (marked *Drawn to make up numbers*), and
+someone drawn can only be shortlisted, put on reserve or selected once every
+direct applicant has a status (for example Shortlisted or Not suitable). Under
+*Applicants*, HR can show everyone, only the direct applicants or only those who
+can be drawn. A drawn applicant who is already shortlisted at their own facility
+shows as such and cannot be chosen twice. The overview, the audit PDF and the
+Excel downloads show how many applied directly and how many were drawn. These
+are set in the last two columns of `docs/allocation per institution.csv`
+(*Aplication from* and *Note*) and in the Allocations tab.
+
 **Corrections to the data.** Molteno Hosp (Inxuba Yethemba), Sterkstroom Hosp
 (Enoch Mgijima) and Dordrecht Hosp (Emalahleni) are in Chris Hani District; the
 facility list also had them under Joe Gqabi. Their posts (6 each) are now counted
