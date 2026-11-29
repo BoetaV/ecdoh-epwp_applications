@@ -218,6 +218,33 @@ Excel downloads show how many applied directly and how many were drawn. These
 are set in the last two columns of `docs/allocation per institution.csv`
 (*Aplication from* and *Note*) and in the Allocations tab.
 
+**Selector Dashboard (in the Sheet only).** For the supervisor of the selection
+teams, the Sheet has a **Selector Dashboard** tab (not shown on the website). It
+is rebuilt from the Selection History, Selections and Document Checks tabs with
+**EPWP > Selector dashboard > Refresh now**, or every hour with *Refresh every
+hour automatically* (switch off with *Stop the hourly refresh*; Google asks once
+for permission to run it on a timer). It shows:
+
+- **Summary cards:** selectors active (and active today), applicants engaged,
+  actions (and in the last 7 days), status changes (and how many changed an
+  earlier decision), documents checked, and selected / shortlisted / reserve now.
+- **1. Each selector:** actions and share of all actions, applicants engaged,
+  status changes split by Shortlisted, Selected, Reserve, Not suitable, Withdrawn
+  and cleared, changed decisions, document checks, target reasons, the decisions
+  that are currently theirs, applicants fully verified, institutions worked on,
+  active days, actions per active day, last 7 days, today, busiest hour, first
+  and last action, and a team total. The busiest selectors are shaded green; a
+  last action more than 2 days ago turns orange.
+- **2. Actions per day** for the last 14 days, per selector and for the team,
+  shaded by how busy each day was (weekends greyed).
+- **3. Each institution:** current shortlisted, selected, reserve, not suitable
+  and withdrawn, number of actions, who worked on it and the last action.
+- **Charts:** status changes and document checks per selector, and team actions
+  per day.
+
+Only counts and the selectors' names are shown, never applicants' details. The
+tab is rebuilt each time, so do not type in it.
+
 **Corrections to the data.** Molteno Hosp (Inxuba Yethemba), Sterkstroom Hosp
 (Enoch Mgijima) and Dordrecht Hosp (Emalahleni) are in Chris Hani District; the
 facility list also had them under Joe Gqabi. Their posts (6 each) are now counted

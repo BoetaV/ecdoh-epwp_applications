@@ -159,6 +159,11 @@ function onOpen() {
       .addItem('2. Check the list (changes nothing)', 'checkImport')
       .addItem('3. Import the ready rows into Applications', 'runImport')
       .addItem('Clear the Import tab for a new list', 'clearImportTab'))
+    .addSeparator()
+    .addSubMenu(SpreadsheetApp.getUi().createMenu('Selector dashboard')
+      .addItem('Refresh now', 'refreshSelectorDashboard')
+      .addItem('Refresh every hour automatically', 'startDashboardRefresh')
+      .addItem('Stop the hourly refresh', 'stopDashboardRefresh'))
     .addToUi();
 }
 
@@ -854,6 +859,339 @@ function importPlace_(districtText, localText, facilityText) {
   }
   if (fromFacility) notes.push('Local municipality taken from the institution');
   return { district: district, local: local, facility: facility, notes: notes };
+}
+
+/* =====================================================================
+ * Selector dashboard (in the Sheet only, not on the website)
+ *
+ * For the supervisor of the selection teams: what each user with selection
+ * access has done, from the Selection History (every status change, document
+ * check and target reason, with who and when), the Selections tab (the
+ * current decisions) and the Document Checks tab. Written as a snapshot to
+ * the "Selector Dashboard" tab: EPWP > Selector dashboard > Refresh now, or
+ * every hour automatically. Only counts and the selectors' names are shown,
+ * never applicants' details.
+ * ===================================================================== */
+
+var DASH_SHEET = 'Selector Dashboard';
+var DASH_DAYS = 14;                       // days in the daily activity grid
+var DASH_COLOURS = { green: '#0a6b3d', dark: '#06402b', pale: '#eef6f0', yellow: '#ffd21f', grey: '#5d6b62' };
+
+/** Menu: rebuild the Selector Dashboard tab now. */
+function refreshSelectorDashboard() {
+  var out = buildSelectorDashboard_();
+  try {
+    SpreadsheetApp.getActiveSpreadsheet().toast('Selector Dashboard refreshed: ' + out.users + ' selectors, ' +
+      out.actions + ' actions.', 'EPWP', 5);
+  } catch (err) { /* no toast when run by the hourly trigger */ }
+}
+
+/** Menu: refresh the dashboard every hour (one trigger, made once). */
+function startDashboardRefresh() {
+  stopDashboardRefresh_();
+  ScriptApp.newTrigger('refreshSelectorDashboard').timeBased().everyHours(1).create();
+  refreshSelectorDashboard();
+  SpreadsheetApp.getUi().alert('Selector dashboard', 'The Selector Dashboard tab will now refresh every hour. ' +
+    'Use "Stop the hourly refresh" to switch it off.', SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+function stopDashboardRefresh() {
+  var n = stopDashboardRefresh_();
+  SpreadsheetApp.getUi().alert('Selector dashboard', n ? 'The hourly refresh is switched off.' : 'There was no hourly refresh.',
+    SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+function stopDashboardRefresh_() {
+  var n = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'refreshSelectorDashboard') { ScriptApp.deleteTrigger(t); n++; }
+  });
+  return n;
+}
+
+/** The figures per selector, from the selection tabs. */
+function selectorFigures_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var read = function (name, width) {
+    var sh = ss.getSheetByName(name);
+    var n = sh ? sh.getLastRow() - 1 : 0;
+    return n > 0 ? sh.getRange(2, 1, n, width).getValues() : [];
+  };
+  var now = new Date();
+  var dayOf = function (d) { return Utilities.formatDate(d, TIME_ZONE, 'yyyy-MM-dd'); };
+  var today = dayOf(now);
+  var days = [];
+  for (var i = DASH_DAYS - 1; i >= 0; i--) days.push(dayOf(new Date(now.getTime() - i * 86400000)));
+  var weekAgo = now.getTime() - 7 * 86400000;
+
+  // Who: "Name (username)" in the logs.
+  var users = {};
+  var userOf = function (by) {
+    by = String(by || '').trim();
+    if (!by || by === 'System correction') return null;
+    var m = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(by);
+    var key = (m ? m[2] : by).toLowerCase();
+    return users[key] || (users[key] = {
+      key: key, name: m ? m[1] : by, district: '',
+      actions: 0, statusChanges: 0, to: {}, cleared: 0, changedDecision: 0, docChecks: 0, reasons: 0,
+      refs: {}, insts: {}, days: {}, first: null, last: null, week: 0, hours: {},
+      now: { Shortlisted: 0, Selected: 0, Reserve: 0, 'Not suitable': 0, Withdrawn: 0 }, verifiedNow: 0
+    });
+  };
+  var insts = {};
+  var instOf = function (name, district) {
+    var k = String(name || '').trim();
+    if (!k) return null;
+    var it = insts[k] || (insts[k] = { name: k, district: '', now: { Shortlisted: 0, Selected: 0, Reserve: 0, 'Not suitable': 0, Withdrawn: 0 },
+      selectors: {}, actions: 0, last: null });
+    if (district && !it.district) it.district = displayDistrict_(districtCode_(district) || district);
+    return it;
+  };
+
+  var history = read(SEL_LOG_SHEET, SEL_LOG_HEADERS.length);
+  history.forEach(function (h) {
+    var u = userOf(h[7]);
+    if (!u) return;
+    var when = h[0] instanceof Date ? h[0] : new Date(h[0]);
+    if (isNaN(when.getTime())) return;
+    var from = String(h[4] || ''), to = String(h[5] || ''), ref = String(h[1] || '').trim();
+    var instName = String(h[3] || '').split(' > ').pop();
+    u.actions++;
+    if (/^Documents:/.test(from) || /^Documents:/.test(to)) {
+      u.docChecks++;
+    } else if (/^Target reason/.test(from) || /^Target reason/.test(to)) {
+      u.reasons++;
+    } else {
+      u.statusChanges++;
+      if (to === 'Not reviewed') u.cleared++; else u.to[to] = (u.to[to] || 0) + 1;
+      if (from && from !== 'Not reviewed') u.changedDecision++;
+    }
+    if (ref) u.refs[ref] = 1;
+    var it = instOf(instName);
+    if (it) {
+      u.insts[it.name] = 1;
+      it.selectors[u.name] = 1;
+      it.actions++;
+      if (!it.last || when > it.last) it.last = when;
+    }
+    var d = dayOf(when);
+    u.days[d] = (u.days[d] || 0) + 1;
+    var hr = Number(Utilities.formatDate(when, TIME_ZONE, 'H'));
+    u.hours[hr] = (u.hours[hr] || 0) + 1;
+    if (!u.first || when < u.first) u.first = when;
+    if (!u.last || when > u.last) u.last = when;
+    if (when.getTime() >= weekAgo) u.week++;
+  });
+
+  // Current decisions, by who made them.
+  read(SEL_SHEET, SEL_HEADERS.length).forEach(function (r) {
+    var status = String(r[5] || '').trim();
+    var it = instOf(r[4], r[3]);
+    if (it && it.now[status] !== undefined) it.now[status]++;
+    var u = userOf(r[7]);
+    if (u && u.now[status] !== undefined) u.now[status]++;
+  });
+  read(DOC_SHEET, DOC_HEADERS.length).forEach(function (r) {
+    var u = userOf(r[7]);
+    if (u && r[4] === 'Verified' && r[5] === 'Verified') u.verifiedNow++;
+  });
+
+  // The district each selector works for, from the Users tab.
+  var usersTab = ss.getSheetByName(USERS_SHEET);
+  if (usersTab && usersTab.getLastRow() > 1) {
+    usersTab.getRange(2, 1, usersTab.getLastRow() - 1, 3).getDisplayValues().forEach(function (r) {
+      var u = users[String(r[0]).trim().toLowerCase()];
+      if (u) u.district = r[2];
+    });
+  }
+
+  var list = Object.keys(users).map(function (k) { return users[k]; })
+    .sort(function (a, b) { return b.actions - a.actions || (a.name < b.name ? -1 : 1); });
+  var instList = Object.keys(insts).map(function (k) { return insts[k]; })
+    .filter(function (it) { return it.actions || it.now.Shortlisted || it.now.Selected || it.now.Reserve; })
+    .sort(function (a, b) { return (a.district < b.district ? -1 : a.district > b.district ? 1 : 0) || (a.name < b.name ? -1 : 1); });
+  return { users: list, insts: instList, days: days, today: today, now: now };
+}
+
+/** Writes the Selector Dashboard tab: summary, a table per selector, daily activity, institutions and charts. */
+function buildSelectorDashboard_() {
+  var f = selectorFigures_();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(DASH_SHEET) || ss.insertSheet(DASH_SHEET);
+  sh.getCharts().forEach(function (c) { sh.removeChart(c); });
+  sh.clear();
+  sh.clearConditionalFormatRules();
+  sh.setHiddenGridlines(true);
+  var C = DASH_COLOURS;
+  var fmtWhen = function (d) { return d ? Utilities.formatDate(d, TIME_ZONE, 'yyyy-MM-dd HH:mm') : ''; };
+  var sum = function (k) { return f.users.reduce(function (t, u) { return t + (typeof k === 'function' ? k(u) : u[k]); }, 0); };
+  var allActions = sum('actions');
+  var engaged = {};
+  f.users.forEach(function (u) { Object.keys(u.refs).forEach(function (r) { engaged[r] = 1; }); });
+  var activeToday = f.users.filter(function (u) { return u.days[f.today]; }).length;
+
+  var row = 1;
+  var title = function (text, note) {
+    sh.getRange(row, 1).setValue(text).setFontSize(13).setFontWeight('bold').setFontColor(C.dark);
+    if (note) sh.getRange(row + 1, 1).setValue(note).setFontColor(C.grey).setFontStyle('italic');
+    row += note ? 2 : 1;
+  };
+  var table = function (headers, rows, numericFrom) {
+    var top = row;
+    sh.getRange(row, 1, 1, headers.length).setNumberFormat('@').setValues([headers]).setFontWeight('bold').setBackground(C.green)
+      .setFontColor('#ffffff').setWrap(true).setVerticalAlignment('middle');
+    row++;
+    if (rows.length) {
+      sh.getRange(row, 1, rows.length, headers.length).setValues(rows);
+      for (var i = 1; i < rows.length; i += 2) sh.getRange(row + i, 1, 1, headers.length).setBackground(C.pale);
+      if (numericFrom !== undefined) sh.getRange(row, numericFrom + 1, rows.length, headers.length - numericFrom).setHorizontalAlignment('right');
+      row += rows.length;
+    } else {
+      sh.getRange(row, 1).setValue('Nothing recorded yet.').setFontColor(C.grey);
+      row++;
+    }
+    row++;
+    return { top: top, rows: rows.length, cols: headers.length };
+  };
+
+  // 1. Heading and summary cards
+  sh.getRange(row, 1).setValue('EPWP selection: productivity per selector').setFontSize(18).setFontWeight('bold').setFontColor(C.dark);
+  row++;
+  sh.getRange(row, 1).setValue('Refreshed ' + fmtWhen(f.now) + '. From the Selection History, Selections and Document Checks tabs. ' +
+    'Refresh with EPWP > Selector dashboard. Do not type in this tab: it is rebuilt each time.').setFontColor(C.grey);
+  row += 2;
+  var cards = [
+    ['Selectors active', f.users.length, activeToday + ' active today'],
+    ['Applicants engaged', Object.keys(engaged).length, 'Given a status or checked'],
+    ['Actions', allActions, sum('week') + ' in the last 7 days'],
+    ['Status changes', sum('statusChanges'), sum('changedDecision') + ' changed an earlier decision'],
+    ['Documents checked', sum('docChecks'), sum('verifiedNow') + ' applicants fully verified'],
+    ['Selected now', sum(function (u) { return u.now.Selected; }), sum(function (u) { return u.now.Shortlisted; }) + ' shortlisted, ' +
+      sum(function (u) { return u.now.Reserve; }) + ' on reserve']
+  ];
+  cards.forEach(function (c, i) {
+    var col = 1 + i * 3;
+    sh.getRange(row, col, 1, 3).merge().setValue(c[0]).setFontWeight('bold').setFontColor(C.grey).setBackground(C.pale);
+    sh.getRange(row + 1, col, 1, 3).merge().setValue(c[1]).setFontSize(22).setFontWeight('bold').setFontColor(C.dark)
+      .setBackground(C.pale).setHorizontalAlignment('left');
+    sh.getRange(row + 2, col, 1, 3).merge().setValue(c[2]).setFontColor(C.grey).setBackground(C.pale).setFontSize(9);
+    sh.getRange(row, col, 3, 1).setBorder(null, true, null, null, null, null, C.green, SpreadsheetApp.BorderStyle.SOLID_THICK);
+  });
+  row += 4;
+
+  // 2. Per selector
+  title('1. Each selector', 'Actions: every status change, document check and target reason. "Now" columns: decisions that are ' +
+    'currently theirs (the last person to set the status). Changed decisions: a status set over an earlier one.');
+  var busiest = function (u) {
+    var best = -1, at = '';
+    Object.keys(u.hours).forEach(function (h) { if (u.hours[h] > best) { best = u.hours[h]; at = ('0' + h).slice(-2) + 'h00'; } });
+    return at;
+  };
+  var userRows = f.users.map(function (u) {
+    var active = Object.keys(u.days).length;
+    return [u.name, u.key, u.district, u.actions, allActions ? Math.round(u.actions / allActions * 1000) / 10 : 0,
+      Object.keys(u.refs).length, u.statusChanges, u.to.Shortlisted || 0, u.to.Selected || 0, u.to.Reserve || 0,
+      u.to['Not suitable'] || 0, u.to.Withdrawn || 0, u.cleared, u.changedDecision, u.docChecks, u.reasons,
+      u.now.Shortlisted, u.now.Selected, u.now.Reserve, u.verifiedNow, Object.keys(u.insts).length,
+      active, active ? Math.round(u.actions / active * 10) / 10 : 0, u.week, u.days[f.today] || 0, busiest(u),
+      u.first || '', u.last || ''];
+  });
+  var userHeaders = ['Selector', 'Username', 'Access', 'Actions', '% of all actions', 'Applicants engaged', 'Status changes',
+    'Set to Shortlisted', 'Set to Selected', 'Set to Reserve', 'Set to Not suitable', 'Set to Withdrawn', 'Cleared',
+    'Changed decisions', 'Document checks', 'Target reasons', 'Shortlisted now', 'Selected now', 'Reserve now',
+    'Fully verified now', 'Institutions', 'Active days', 'Actions per active day', 'Last 7 days', 'Today', 'Busiest hour',
+    'First action', 'Last action'];
+  if (userRows.length) {
+    userRows.push(['Team total', '', '', allActions, 100, Object.keys(engaged).length, sum('statusChanges'),
+      sum(function (u) { return u.to.Shortlisted || 0; }), sum(function (u) { return u.to.Selected || 0; }),
+      sum(function (u) { return u.to.Reserve || 0; }), sum(function (u) { return u.to['Not suitable'] || 0; }),
+      sum(function (u) { return u.to.Withdrawn || 0; }), sum('cleared'), sum('changedDecision'), sum('docChecks'), sum('reasons'),
+      sum(function (u) { return u.now.Shortlisted; }), sum(function (u) { return u.now.Selected; }),
+      sum(function (u) { return u.now.Reserve; }), sum('verifiedNow'), f.insts.length, '', '', sum('week'),
+      sum(function (u) { return u.days[f.today] || 0; }), '', '', '']);
+  }
+  var ut = table(userHeaders, userRows, 3);
+  if (userRows.length) {
+    sh.getRange(ut.top + ut.rows, 1, 1, ut.cols).setFontWeight('bold').setBorder(true, null, null, null, null, null, C.dark,
+      SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+    var data = function (col) { return sh.getRange(ut.top + 1, col, Math.max(1, ut.rows - 1), 1); };
+    // Data bars as colour scales: the busiest selectors stand out.
+    [4, 6, 15, 23].forEach(function (col) {
+      sh.setConditionalFormatRules(sh.getConditionalFormatRules().concat([SpreadsheetApp.newConditionalFormatRule()
+        .setGradientMinpointWithValue('#ffffff', SpreadsheetApp.InterpolationType.NUMBER, '0')
+        .setGradientMaxpoint('#7cc49a').setRanges([data(col)]).build()]));
+    });
+    // Nobody active for 3 days: the last action turns orange.
+    var lastCol = sh.getRange(ut.top + 1, ut.cols, Math.max(1, ut.rows - 1), 1);
+    sh.setConditionalFormatRules(sh.getConditionalFormatRules().concat([SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied('=AND(ISNUMBER(' + lastCol.getCell(1, 1).getA1Notation() + '),' +
+        lastCol.getCell(1, 1).getA1Notation() + '<TODAY()-2)')
+      .setBackground('#fde3b3').setRanges([lastCol]).build()]));
+    sh.getRange(ut.top + 1, 5, ut.rows, 1).setNumberFormat('0.0"%"');
+    sh.getRange(ut.top + 1, ut.cols - 1, ut.rows, 2).setNumberFormat('yyyy-mm-dd hh:mm');
+  }
+
+  // 3. Daily activity
+  title('2. Actions per day (last ' + DASH_DAYS + ' days)', 'Darker green: more actions that day. Weekends are greyed.');
+  var dayHeaders = ['Selector'].concat(f.days.map(function (d) {
+    return Utilities.formatDate(new Date(d + 'T12:00:00'), TIME_ZONE, 'EEE d MMM');
+  })).concat(['Total']);
+  var dayRows = f.users.map(function (u) {
+    var cells = f.days.map(function (d) { return u.days[d] || 0; });
+    return [u.name].concat(cells).concat([cells.reduce(function (t, x) { return t + x; }, 0)]);
+  });
+  if (dayRows.length) {
+    var totals = f.days.map(function (d, i) { return dayRows.reduce(function (t, r) { return t + r[i + 1]; }, 0); });
+    dayRows.push(['Team'].concat(totals).concat([totals.reduce(function (t, x) { return t + x; }, 0)]));
+  }
+  var dt = table(dayHeaders, dayRows, 1);
+  if (dayRows.length) {
+    var grid = sh.getRange(dt.top + 1, 2, Math.max(1, dt.rows - 1), f.days.length);
+    sh.setConditionalFormatRules(sh.getConditionalFormatRules().concat([SpreadsheetApp.newConditionalFormatRule()
+      .setGradientMinpointWithValue('#ffffff', SpreadsheetApp.InterpolationType.NUMBER, '0')
+      .setGradientMaxpoint('#0a6b3d').setRanges([grid]).build()]));
+    f.days.forEach(function (d, i) {
+      var wd = new Date(d + 'T12:00:00').getDay();
+      if (wd === 0 || wd === 6) sh.getRange(dt.top, i + 2).setBackground(C.grey);
+    });
+    sh.getRange(dt.top + dt.rows, 1, 1, dt.cols).setFontWeight('bold');
+  }
+
+  // 4. Per institution
+  title('3. Each institution', 'Current decisions and who worked on it.');
+  var instRows = f.insts.map(function (it) {
+    return [it.district, it.name, it.now.Shortlisted, it.now.Selected, it.now.Reserve, it.now['Not suitable'], it.now.Withdrawn,
+      it.actions, Object.keys(it.selectors).sort().join(', '), it.last || ''];
+  });
+  var itab = table(['District', 'Institution', 'Shortlisted', 'Selected', 'Reserve', 'Not suitable', 'Withdrawn', 'Actions', 'Selectors',
+    'Last action'], instRows, 2);
+  if (instRows.length) sh.getRange(itab.top + 1, 10, instRows.length, 1).setNumberFormat('yyyy-mm-dd hh:mm');
+
+  // 5. Charts, beside the tables
+  if (userRows.length > 1) {
+    var n = userRows.length - 1;
+    var chartCol = ut.cols + 2;
+    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.BAR)
+      .addRange(sh.getRange(ut.top, 1, n + 1, 1))
+      .addRange(sh.getRange(ut.top, 7, n + 1, 1))
+      .addRange(sh.getRange(ut.top, 15, n + 1, 1))
+      .setOption('title', 'Status changes and document checks per selector').setOption('isStacked', true)
+      .setOption('colors', [C.green, C.yellow]).setOption('legend', { position: 'bottom' })
+      .setPosition(ut.top, chartCol, 0, 0).setOption('width', 620).setOption('height', Math.max(260, 60 + n * 28)).build());
+    sh.insertChart(sh.newChart().setChartType(Charts.ChartType.COLUMN)
+      .addRange(sh.getRange(dt.top, 1, 1, f.days.length + 1))
+      .addRange(sh.getRange(dt.top + dt.rows, 1, 1, f.days.length + 1))
+      .setTransposeRowsAndColumns(true)
+      .setOption('title', 'Team actions per day').setOption('colors', [C.green]).setOption('legend', { position: 'none' })
+      .setPosition(dt.top, chartCol, 0, 0).setOption('width', 620).setOption('height', 260).build());
+  }
+
+  sh.setColumnWidth(1, 190);
+  sh.setColumnWidths(2, 2, 130);
+  sh.setColumnWidths(4, userHeaders.length - 3, 92);
+  sh.setFrozenRows(0);
+  SpreadsheetApp.flush();
+  return { users: f.users.length, actions: allActions };
 }
 
 /* =====================================================================
