@@ -276,7 +276,20 @@ every level and stage:
 - **Per institution**: the *Targets* column shows the shortlist and the selected
   (Y youth, W women, D disability), and the institution's own page has the same
   meters. It warns when a target can no longer be met with the posts still open.
-- **How many to shortlist.** The selection ratio is **1:3**: HR shortlists
+- **Selection ratio changed to 1:2 (29 November 2026).** Because time is short,
+  HR now shortlists **2 people per post**. The 22 institutions that had already
+  finished their 1:3 shortlist by the audit report of 29 November 2026 at 14:44
+  stay at **1:3**: Greenville Hosp, Khotsong Hospital, Maluti CHC, Mt Ayliff Hosp,
+  Tabankulu CHC, Tayler Bequest Matatiele Hospital (Alfred Nzo); Idutywa Village
+  CHC, Komga Hosp, Madwaleni Hosp, Tower Hospital, Victoria Hospital, Willowvale
+  CHC, Xhora CHC (Amathole); Bhisho Hospital (Buffalo City); Frontier Hospital
+  (Chris Hani); Bambisana Hosp, Baziya CHC, Ngcwanguba CHC, Port St Johns CHC,
+  Qumbu CHC, St Barnabas Hospital, St Elizabeth Hospital (OR Tambo). All the
+  numbers below, the steps, the audit PDF (institutions at 1:3 are marked [1:3],
+  and the change is listed under the controls) and the Excel downloads (a
+  *Shortlist ratio* column) use each institution's own ratio. Province: 1 333 to
+  shortlist instead of 1 833. The list is `KEEP_RATIO_3` in `index.html`.
+- **How many to shortlist.** The selection ratio was **1:3** (see above): HR shortlisted
   3 people per post. The target percentages are taken of that shortlist, to the
   nearest whole person and at least 1. For example, 9 posts: 9 × 3 = **27**
   must be shortlisted, with 60% youth = 27 × 0.6 = 16.2, so **16**; 55% women =

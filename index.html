@@ -3368,31 +3368,60 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   var DEFAULT_TARGETS = { youth: 60, women: 55, pwd: 2 };
   function targetsOf(out) { return (out && out.targets) || (selData && selData.targets) || DEFAULT_TARGETS; }
   function share(g, k) { return g && g.n ? g[k] / g.n * 100 : null; }
-  // Selection ratio 1:3: HR shortlists 3 people per post. Per institution the
-  // target percentages are taken of that shortlist, to the nearest whole person
-  // and at least 1: 9 posts -> 27 to shortlist: 60% = 16 youth, 55% = 15 women,
-  // 2% = 1 person with a disability. A district or the province adds up its
-  // institutions.
-  var SHORTLIST_TIMES = 3;
+  // Selection ratio: HR shortlists 2 people per post (1:2). It was 1:3 until
+  // 29 November 2026; because time is short it became 1:2, except at the
+  // institutions that had already finished their 1:3 shortlist by then (from the
+  // audit report "All districts" of 29 November 2026 at 14:44), which stay 1:3.
+  // Per institution the target percentages are taken of that shortlist, to the
+  // nearest whole person and at least 1: 9 posts at 1:2 -> 18 to shortlist:
+  // 60% = 11 youth, 55% = 10 women, 2% = 1 person with a disability. A district
+  // or the province adds up its institutions.
+  var SHORTLIST_TIMES = 2;
+  var RATIO_CHANGED = '29 November 2026';
+  var KEEP_RATIO_3 = {
+    'Alfred Nzo District|Greenville Hosp': 1, 'Alfred Nzo District|Khotsong Hospital': 1, 'Alfred Nzo District|Maluti CHC': 1,
+    'Alfred Nzo District|Mt Ayliff Hosp': 1, 'Alfred Nzo District|Tabankulu CHC': 1, 'Alfred Nzo District|Tayler Bequest Matatiele Hospital': 1,
+    'Amathole District|Idutywa Village CHC': 1, 'Amathole District|Komga Hosp': 1, 'Amathole District|Madwaleni Hosp': 1,
+    'Amathole District|Tower Hospital': 1, 'Amathole District|Victoria Hospital': 1, 'Amathole District|Willowvale CHC': 1,
+    'Amathole District|Xhora CHC': 1, 'Buffalo City Metro|Bhisho Hospital': 1, 'Chris Hani District|Frontier Hospital': 1,
+    'OR Tambo District|Bambisana Hosp': 1, 'OR Tambo District|Baziya CHC': 1, 'OR Tambo District|Ngcwanguba CHC': 1,
+    'OR Tambo District|Port St Johns CHC': 1, 'OR Tambo District|Qumbu CHC': 1, 'OR Tambo District|St Barnabas Hospital': 1,
+    'OR Tambo District|St Elizabeth Hospital': 1
+  };
+  function ratioOf(i) { return i && KEEP_RATIO_3[i.id] ? 3 : SHORTLIST_TIMES; }
+  // "1:2", "1:3", or for a district or the province "1:2 (1:3 at 5 institutions ...)".
+  function ratioText(plan) {
+    if (plan.single || !plan.kept3) return '1:' + plan.ratio;
+    if (plan.kept3 === plan.count) return '1:3';
+    return '1:' + SHORTLIST_TIMES + ' (1:3 at ' + plan.kept3 + ' institution' + (plan.kept3 === 1 ? '' : 's') +
+      ' that had finished their shortlist before ' + RATIO_CHANGED + ')';
+  }
+  function ratioNote(plan) {
+    if (!plan.single) return '';
+    return plan.ratio === 3 ? ' This institution had finished its 1:3 shortlist before the ratio changed to 1:' + SHORTLIST_TIMES +
+      ' on ' + RATIO_CHANGED + ', so it stays at 1:3.' : ' The ratio changed from 1:3 to 1:' + SHORTLIST_TIMES + ' on ' + RATIO_CHANGED + ' because time is short.';
+  }
   var TARGET_NOUN = { youth: 'youth', women: 'women', pwd: 'persons with disabilities' };
   function needOf(posts, key) { return Math.ceil((posts || 0) * targetsOf()[key] / 100); }
   // Everyone who made the shortlist: still shortlisted, on reserve or selected.
   function onShortlist(groups) { return sumGroups(groups ? [groups.Shortlisted, groups.Selected, groups.Reserve] : []); }
-  function slNeedOf(posts, key) {
-    return posts ? Math.max(1, Math.round(SHORTLIST_TIMES * posts * targetsOf()[key] / 100)) : 0;
+  function slNeedOf(posts, key, ratio) {
+    ratio = ratio || SHORTLIST_TIMES;
+    return posts ? Math.max(1, Math.round(ratio * posts * targetsOf()[key] / 100)) : 0;
   }
-  // "60% of 27 = 16.2, so 16"
-  function slSum(posts, key) {
-    var exact = Math.round(SHORTLIST_TIMES * posts * targetsOf()[key]) / 100;
-    var n = slNeedOf(posts, key);
-    return targetsOf()[key] + '% of ' + num(SHORTLIST_TIMES * posts) + ' = ' + String(exact) +
+  // "60% of 18 = 10.8, so 11"
+  function slSum(posts, key, ratio) {
+    ratio = ratio || SHORTLIST_TIMES;
+    var exact = Math.round(ratio * posts * targetsOf()[key]) / 100;
+    var n = slNeedOf(posts, key, ratio);
+    return targetsOf()[key] + '% of ' + num(ratio * posts) + ' = ' + String(exact) +
       (exact === n ? '' : ', so ' + n);
   }
   // Online and paper: the shortlist is shared in proportion to how the
   // applications came in (to the nearest person; the two add up to the shortlist).
   function channelSplit(i) {
     if (!i || i.online === undefined) return null;
-    var n = i.online + i.captured, total = SHORTLIST_TIMES * (i.posts || 0);
+    var n = i.online + i.captured, total = ratioOf(i) * (i.posts || 0);
     var onlineQ = n ? Math.round(total * i.online / n) : 0;
     return { n: n, online: i.online, paper: i.captured, onlineQ: onlineQ, paperQ: n ? total - onlineQ : 0,
       haveOnline: i.activeOnline || 0, havePaper: i.activeCaptured || 0 };
@@ -3418,21 +3447,29 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       plan.ch.known = true;
       ['n', 'online', 'paper', 'onlineQ', 'paperQ', 'haveOnline', 'havePaper'].forEach(function (k) { plan.ch[k] += c[k]; });
     });
+    plan.count = 0;
+    plan.kept3 = 0;
     insts.forEach(function (i) {
       if (!i || !i.posts) return;
+      var ratio = ratioOf(i);
+      plan.count++;
+      if (ratio === 3) plan.kept3++;
+      plan.ratio = ratio;
       plan.posts += i.posts;
-      plan.shortlist += SHORTLIST_TIMES * i.posts;
+      plan.shortlist += ratio * i.posts;
       TARGET_LIST.forEach(function (k) {
         plan.sel[k[0]] += needOf(i.posts, k[0]);
-        plan.sl[k[0]] += slNeedOf(i.posts, k[0]);
+        plan.sl[k[0]] += slNeedOf(i.posts, k[0], ratio);
       });
     });
-    plan.single = insts.filter(function (i) { return i && i.posts; }).length === 1;
+    plan.single = plan.count === 1;
+    if (!plan.single && plan.kept3 && plan.kept3 !== plan.count) plan.ratio = SHORTLIST_TIMES;
     return plan;
   }
   // "Shortlist 18 (3 x 6 posts): at least 12 youth, 12 women, 3 persons with disabilities"
   function planText(plan) {
-    return 'Shortlist ' + num(plan.shortlist) + ' (' + SHORTLIST_TIMES + ' \u00d7 ' + num(plan.posts) + ' posts): at least ' +
+    return 'Shortlist ' + num(plan.shortlist) + ' (ratio ' + ratioText(plan) + (plan.single || !plan.kept3 ? ', ' + plan.ratio + ' \u00d7 ' +
+      num(plan.posts) + ' posts' : ', ' + num(plan.posts) + ' posts') + '): at least ' +
       num(plan.sl.youth) + ' youth, ' + num(plan.sl.women) + ' women, ' + num(plan.sl.pwd) + ' persons with disabilities';
   }
   // The box above the meters: how many to shortlist, in total and per target group.
@@ -3442,14 +3479,16 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var h = document.createElement('h3');
     h.textContent = 'Shortlist ' + num(plan.shortlist) + ' people';
     var sub = document.createElement('span');
-    sub.textContent = 'Selection ratio 1:' + SHORTLIST_TIMES + ': ' + num(plan.posts) + ' post' + (plan.posts === 1 ? '' : 's') + ' \u00d7 ' + SHORTLIST_TIMES;
+    sub.textContent = 'Selection ratio ' + ratioText(plan) + ': ' + num(plan.posts) + ' post' + (plan.posts === 1 ? '' : 's') +
+      (plan.single || !plan.kept3 ? ' \u00d7 ' + plan.ratio : '');
+    sub.title = ratioNote(plan).trim();
     h.appendChild(sub);
     box.appendChild(h);
     var have = shortlistedG || { n: 0, youth: 0, women: 0, pwd: 0 };
     var grid = document.createElement('div');
     grid.className = 'tplan-grid';
     [['n', 'In total', plan.shortlist, '']].concat(TARGET_LIST.map(function (k) {
-      return [k[0], k[1], plan.sl[k[0]], plan.single ? slSum(plan.posts, k[0]) : targetsOf()[k[0]] + '% of each institution\'s shortlist, added up'];
+      return [k[0], k[1], plan.sl[k[0]], plan.single ? slSum(plan.posts, k[0], plan.ratio) : targetsOf()[k[0]] + '% of each institution\'s shortlist, added up'];
     })).forEach(function (x) {
       var got = have[x[0]] || 0;
       var cell = document.createElement('div');
@@ -3647,7 +3686,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         var n = document.createElement('p');
         n.className = 'tm-need';
         var slLine = plan && plan.posts ? ' Shortlist at least ' + num(plan.sl[key]) + ' ' + nounOf(plan.sl[key]) +
-          (plan.single ? ' (' + slSum(plan.posts, key) + ').' : ' (' + target + '% of each shortlist, added up).') : '';
+          (plan.single ? ' (' + slSum(plan.posts, key, plan.ratio) + ').' : ' (' + target + '% of each shortlist, added up).') : '';
         if (have >= need) {
           n.textContent = 'At least ' + need + ' ' + nounOf(need) + ' among the ' + posts + ' posts. Reached: ' + have + ' selected.';
         } else if (need - have > open) {
@@ -3763,7 +3802,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       var plan = scopeChannels(shortlistPlan(out.institutions), out);
       renderTargets(box, 'EPWP national targets: ' + out.scope,
         'Applications, shortlist and selected compared with the national targets (the black line). Green: met. Orange: below target. ' +
-        'The numbers to shortlist add up the institutions: at each, ' + SHORTLIST_TIMES + ' times the people each target needs among its posts.',
+        'The numbers to shortlist add up the institutions: each shortlists ' + SHORTLIST_TIMES + ' per post (3 per post where the 1:3 shortlist was finished before ' + RATIO_CHANGED + ').',
         [['Applications', out.applicationGroups], ['Shortlisted', shortlisted], ['Selected', selected]], plan.posts, selected, false, plan,
         sumGroups(out.institutions.map(function (i) { return onShortlist(i.groups); })));
     }
@@ -3842,13 +3881,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     step('Check the candidates who applied from that ward.', 'With the ward chosen, the list shows only applicants living in that ward. ' +
       'If there are too few, choose a neighbouring ward, or "All wards".');
     var ch = plan.ch;
-    step('Know your selection target: 1:' + SHORTLIST_TIMES + '.', num(plan.posts) + ' post' + (plan.posts === 1 ? '' : 's') + ' \u00d7 ' +
-      SHORTLIST_TIMES + ' = ' + num(plan.shortlist) + ' must be shortlisted.' +
+    step('Know your selection target: 1:' + plan.ratio + '.', num(plan.posts) + ' post' + (plan.posts === 1 ? '' : 's') + ' \u00d7 ' +
+      plan.ratio + ' = ' + num(plan.shortlist) + ' must be shortlisted.' + ratioNote(plan) +
       (ch.known && ch.n ? ' The applications here are ' + pctOfN(ch.online, ch.n) + ' online (' + num(ch.online) + ') and ' +
         pctOfN(ch.paper, ch.n) + ' paper (' + num(ch.paper) + '), so shortlist ' + num(ch.onlineQ) + ' from online and ' +
         num(ch.paperQ) + ' from paper applications.' : ''));
     step('Calculate your targets using that number.', TARGET_LIST.map(function (k) {
-      return k[1] + ': ' + slSum(plan.posts, k[0]) + (slNeedOf(plan.posts, k[0]) === 1 ? ' person' : ' people');
+      return k[1] + ': ' + slSum(plan.posts, k[0], plan.ratio) + (slNeedOf(plan.posts, k[0], plan.ratio) === 1 ? ' person' : ' people');
     }).join('. ') + '.');
     step('Filter your targeted percentages.', 'Show one target group at a time (the Applicant heading of the list), and online or paper applications (the Reference heading).', function (row) {
       [['youth', 'Youth'], ['women', 'Women'], ['pwd', 'Persons with disabilities'], ['', 'Everyone']].forEach(function (g) {
@@ -3909,7 +3948,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         (function (c) { return c ? [c.online, pctOfN(c.online, c.n).replace('%', ''), c.paper, pctOfN(c.paper, c.n).replace('%', ''),
           c.onlineQ, c.paperQ, c.haveOnline, c.havePaper] : ['', '', '', '', '', '', '', '']; })(channelSplit(i)),
         (function (pl, on) { return [on.n, on.youth, on.women, on.pwd, shortText(pl, on)]; })(shortlistPlan([i]), onShortlist(i.groups)),
-        [i.direct !== undefined ? i.direct : '', i.drawn !== undefined ? i.drawn : '', i.note || '']);
+        [i.direct !== undefined ? i.direct : '', i.drawn !== undefined ? i.drawn : '', i.note || '', '1:' + ratioOf(i)]);
     }).concat((out.reserved || []).map(function (r) {
       return [r.district, 'Reserved for further allocation' + (r.removed ? ' (duplicate line "' + r.removed + '" removed)' : ''),
         r.allocatedTo ? 'Allocated to ' + r.allocatedTo : '', r.allocatedTo ? 0 : r.posts, '', '', '', '', '', '', '', '', '', '', '', '-', ''];
@@ -3927,8 +3966,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         'Reasons targets not met', 'To shortlist (3 per post)', 'To shortlist: youth', 'To shortlist: women', 'To shortlist: with a disability',
         'Online applications', 'Online %', 'Paper applications', 'Paper %', 'To shortlist: online', 'To shortlist: paper',
         'On the shortlist: online', 'On the shortlist: paper', 'On the shortlist', 'On the shortlist: youth', 'On the shortlist: women',
-        'On the shortlist: with a disability', 'Shortlist criteria', 'Applied directly', 'Drawn from nearby facility', 'Note'],
-      numeric: [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0],
+        'On the shortlist: with a disability', 'Shortlist criteria', 'Applied directly', 'Drawn from nearby facility', 'Note', 'Shortlist ratio'],
+      numeric: [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0],
       rows: rows.map(function (r) { return r.map(String); }),
       before: [criteriaSheet(out.scope + ' (' + out.institutions.length + ' institutions)', out.generated, scopePlan, scopeOn,
         sumGroups(out.institutions.map(function (i) { return i.groups && i.groups.Selected; })))],
@@ -4688,7 +4727,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
           posts ? need + ' of ' + posts + '; ' + have + ' selected' : '-'];
       }), function (ri, ci, v) { return ci === 5 ? metColour(ri, ci, v) : null; });
     if (plan && plan.posts) {
-      r.para(planText(plan) + '. Selection ratio 1:' + SHORTLIST_TIMES + '; the target percentages are taken of the shortlist of each institution, to the nearest whole person and at least 1. ' +
+      r.para(planText(plan) + '. Selection ratio ' + ratioText(plan) + '; the target percentages are taken of the shortlist of each institution, to the nearest whole person and at least 1.' + ratioNote(plan) + ' ' +
         'On the shortlist so far (shortlisted, reserve or selected): ' + num(onSl.n || 0) + '.' +
         (plan.ch && plan.ch.known && plan.ch.n ? ' Applications: ' + num(plan.ch.online) + ' online (' + pctOfN(plan.ch.online, plan.ch.n) +
           '), ' + num(plan.ch.paper) + ' paper (' + pctOfN(plan.ch.paper, plan.ch.n) + '). In proportion, shortlist ' + num(plan.ch.onlineQ) +
@@ -4730,11 +4769,12 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var t = targetsOf();
     on = on || { n: 0, youth: 0, women: 0, pwd: 0 };
     selected = selected || { n: 0, youth: 0, women: 0, pwd: 0 };
-    var rows = [['Shortlist in total', 'Selection ratio 1:' + SHORTLIST_TIMES + ' (' + SHORTLIST_TIMES + ' people per post): ' +
-      num(plan.posts) + ' posts x ' + SHORTLIST_TIMES, plan.shortlist, on.n || 0, statusOf(on.n || 0, plan.shortlist)]];
+    var rows = [['Shortlist in total', plan.single || !plan.kept3 ? 'Selection ratio 1:' + plan.ratio + ' (' + plan.ratio + ' people per post): ' +
+      num(plan.posts) + ' posts x ' + plan.ratio + ratioNote(plan) : 'Selection ratio ' + ratioText(plan) + ', added up over ' + num(plan.posts) + ' posts',
+      plan.shortlist, on.n || 0, statusOf(on.n || 0, plan.shortlist)]];
     TARGET_LIST.forEach(function (k) {
       var key = k[0];
-      rows.push(['Shortlist at least: ' + k[1].toLowerCase(), plan.single ? slSum(plan.posts, key) + ' (to the nearest whole person, at least 1)' :
+      rows.push(['Shortlist at least: ' + k[1].toLowerCase(), plan.single ? slSum(plan.posts, key, plan.ratio) + ' (to the nearest whole person, at least 1)' :
         t[key] + '% of the shortlist of each institution (nearest person, at least 1), added up', plan.sl[key], on[key] || 0,
         statusOf(on[key] || 0, plan.sl[key])]);
     });
@@ -4790,12 +4830,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     return [
       'Check the ward of the facility.',
       'Check the candidates who applied from that ward (the Local municipality and Ward filters of the list); when there are too few, neighbouring wards or all wards.',
-      'Know the selection target: 1:' + SHORTLIST_TIMES + '. ' + (plan.single ? num(plan.posts) + ' posts x ' + SHORTLIST_TIMES + ' = ' + num(plan.shortlist) +
-        ' must be shortlisted.' : 'Each institution shortlists ' + SHORTLIST_TIMES + ' people per post: ' + num(plan.shortlist) + ' for the ' + num(plan.posts) + ' posts.') +
+      'Know the selection target: ' + ratioText(plan) + '. ' + (plan.single ? num(plan.posts) + ' posts x ' + plan.ratio + ' = ' + num(plan.shortlist) +
+        ' must be shortlisted.' + ratioNote(plan) : 'Each institution shortlists ' + SHORTLIST_TIMES + ' people per post' +
+        (plan.kept3 ? ' (3 where the 1:3 shortlist was finished before ' + RATIO_CHANGED + ')' : '') + ': ' + num(plan.shortlist) + ' for the ' + num(plan.posts) + ' posts.') +
         (ch && ch.known && ch.n ? ' The applications are ' + pctOfN(ch.online, ch.n) + ' online and ' + pctOfN(ch.paper, ch.n) + ' paper, so ' +
           (plan.single ? '' : 'together ') + num(ch.onlineQ) + ' are shortlisted from online and ' + num(ch.paperQ) +
           ' from paper applications (in proportion, ' + (plan.single ? 'to the nearest person' : 'per institution') + ').' : ''),
-      'Calculate the targets using that number: ' + (plan.single ? TARGET_LIST.map(function (k) { return k[1] + ' ' + slSum(plan.posts, k[0]); }).join('; ') :
+      'Calculate the targets using that number: ' + (plan.single ? TARGET_LIST.map(function (k) { return k[1] + ' ' + slSum(plan.posts, k[0], plan.ratio); }).join('; ') :
         t.youth + '% youth, ' + t.women + '% women and ' + t.pwd + '% persons with disabilities of each shortlist') + ' (to the nearest whole person, at least 1).',
       'Filter the targeted groups (youth, women, persons with disabilities) and the online and paper applications.',
       'View the documents: the ID document and proof of results, from the upload for online applicants and from the paper file at the HR office for paper applicants. Record each check.',
@@ -4808,6 +4849,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       'Only staff with Selection access could change a status or check documents; everyone else could only view. District staff only see their own district.',
       'Nobody could be selected before both the ID document and the proof of results were verified (from the upload for online applicants, from the paper file for paper applicants).',
       'No institution could have more people selected than its posts, and an applicant could be shortlisted, selected or on reserve at only one institution at a time.',
+      'The selection ratio was 1:3 (3 people shortlisted per post) until ' + RATIO_CHANGED + ', then 1:' + SHORTLIST_TIMES + ' because time was short. ' +
+        'Institutions that had already finished their 1:3 shortlist by then (audit report of ' + RATIO_CHANGED + ' at 14:44) stayed at 1:3.',
       'Where an institution with too few applicants draws applicants from a nearby facility, those who chose the institution itself had preference: someone drawn from the nearby facility could only be shortlisted, put on reserve or selected once every direct applicant had a status.',
       '"Not suitable" and "Withdrawn" required a reason. A selection that made the youth or women target unreachable required a reason for the target not being met.',
       'Every change (status, document check, target reason) is kept with who made it and when, in the Selections, Document Checks, Target Reasons and Selection History tabs of the Google Sheet. The Applications master list is never changed by selection.'
@@ -4947,8 +4990,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     }
     var iCols = crCols.slice();
     iCols[0] = ['Institution', 24];
-    r.heading(sec++ + '. Shortlisting criteria per institution', 'On the shortlist / required, worked out from each institution\'s posts and applications (ratio 1:' + SHORTLIST_TIMES + '). Status: the criteria not met yet (Y youth, W women, D persons with disabilities, O online, P paper).');
-    r.table(iCols, insts.map(function (i) { return crRow(i.name + (names.length > 1 ? ' (' + i.district.replace(/ District$| Metro$/, '') + ')' : ''), shortlistPlan([i]), onShortlist(i.groups)); }), crColour);
+    r.heading(sec++ + '. Shortlisting criteria per institution', 'On the shortlist / required, worked out from each institution\'s posts and applications (ratio 1:' + SHORTLIST_TIMES + '; [1:3] where the 1:3 shortlist was finished before ' + RATIO_CHANGED + '). Status: the criteria not met yet (Y youth, W women, D persons with disabilities, O online, P paper).');
+    r.table(iCols, insts.map(function (i) { return crRow((ratioOf(i) === 3 ? '[1:3] ' : '') + i.name + (names.length > 1 ? ' (' + i.district.replace(/ District$| Metro$/, '') + ')' : ''), shortlistPlan([i]), onShortlist(i.groups)); }), crColour);
     if (names.length > 1) {
       r.heading(sec++ + '. Per district', 'Selected shares against the targets (Y youth, W women, D persons with disabilities).');
       r.table([['District', 24], ['Posts', 7, 'right'], ['Applications', 11, 'right'], ['Shortlisted', 10, 'right'],
