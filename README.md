@@ -429,6 +429,7 @@ every column heading has its own filter, and they can be combined:
 | Applicant | Youth (18 to 35), older than 35, women, men, persons with disabilities |
 | ID number, Cellphone | Type part of the number (the list updates when you stop typing or press Enter; `082...` and `+27 82...` both work) |
 | Local municipality, Ward | One municipality, then one ward |
+| Home address | Type part of the address, e.g. a street, village or zone (capitals and extra spaces do not matter). *Search* also looks in the address |
 | Applied for | One facility (with how many applicants each) |
 | Qualification | One qualification, or *Not an advertised qualification* |
 | Documents | Not yet verified, both verified, a document is missing |

@@ -2712,7 +2712,7 @@ function pool_(data, user) {
   var place = placeFilter_(data);
   var words = String(data.search || '').toLowerCase().replace(/[^a-z0-9 -]/g, ' ').split(/\s+/).filter(String);
   // Filters in the column headings: how applied, ID and cellphone (part of the
-  // number), the facility applied for and the qualification.
+  // number), part of the home address, the facility applied for and the qualification.
   var channelFilter = { Online: 1, Captured: 1 }[data.channel] ? String(data.channel) : '';
   var digits = function (v) { return String(v === undefined || v === null ? '' : v).replace(/\D/g, ''); };
   var idFilter = digits(data.idText), cellFilter = digits(data.cellText);
@@ -2720,6 +2720,9 @@ function pool_(data, user) {
   else if (cellFilter.charAt(0) === '0') cellFilter = cellFilter.slice(1);
   var facilityFilter = String(data.facility || '');
   var qualFilter = String(data.qual || '');
+  // Home address: any part of it, ignoring case and extra spaces ("ngcobo", "zone 3").
+  var squash = function (v) { return String(v === undefined || v === null ? '' : v).toLowerCase().replace(/\s+/g, ' ').trim(); };
+  var addrFilter = squash(data.addrText);
   var facilities = {}, quals = {};
   var tally = function (o, k) { o[k] = (o[k] || 0) + 1; };
 
@@ -2772,6 +2775,7 @@ function pool_(data, user) {
     if (channelFilter && (row[col.Channel] === 'Captured' ? 'Captured' : 'Online') !== channelFilter) return;
     if (idFilter && digits(row[col.SouthAfricanID]).indexOf(idFilter) === -1) return;
     if (cellFilter && digits(row[col.CellphoneNumber]).indexOf(cellFilter) === -1) return;
+    if (addrFilter && squash(row[col.CurrentAddress]).indexOf(addrFilter) === -1) return;
     if (facilityFilter && fac !== facilityFilter) return;
     if (qualFilter && (qualFilter === '__unlisted' ? QUALIFICATIONS.indexOf(qual) !== -1 : qual !== qualFilter)) return;
     if (docsFilter) {
@@ -2781,7 +2785,7 @@ function pool_(data, user) {
     }
     if (words.length) {
       var text = [ref, row[col.Name], row[col.Surname], row[col.SouthAfricanID], row[col.CellphoneNumber],
-        row[col.LocalMunicipality], row[col.MunicipalWardNo], row[col.NearestFacility]].join(' ').toLowerCase();
+        row[col.LocalMunicipality], row[col.MunicipalWardNo], row[col.NearestFacility], row[col.CurrentAddress]].join(' ').toLowerCase();
       if (!words.every(function (w) { return text.indexOf(w) !== -1; })) return;
     }
     rows.push({ row: row, ref: ref, s: s, status: status, elsewhere: elsewhere, drawn: drawn });

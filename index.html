@@ -399,6 +399,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 .sel-pool-summary .taken, #sel-pool-summary .taken { color: #7a1610; font-weight: 700; }
 .table-wrap th.th-filter { vertical-align: top; }
 .th-filter select { display: block; margin-top: 4px; width: 100%; min-width: 120px; max-width: 200px; padding: 2px 4px; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink); background: var(--white); border: 0; border-radius: 6px; }
+.table-wrap td.addr { min-width: 180px; max-width: 260px; white-space: normal; }
 .th-filter select:disabled { color: var(--muted); background: #e6ece7; }
 .th-filter input { display: block; margin-top: 4px; width: 100%; min-width: 120px; max-width: 160px; padding: 2px 6px; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink); background: var(--white); border: 0; border-radius: 6px; }
 .th-filter select, .th-filter input { height: 28px; min-height: 0; line-height: 1.2; }
@@ -970,7 +971,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       <form class="filters sel-pool-filters" id="sel-pool-form" novalidate>
         <div class="field">
           <label for="sel-search">Search</label>
-          <input type="text" id="sel-search" placeholder="Name, surname, ID number, reference, ward or cellphone" maxlength="80">
+          <input type="text" id="sel-search" placeholder="Name, surname, ID number, reference, ward, cellphone or address" maxlength="80">
         </div>
         <div class="field">
           <label for="sel-from">Applicants</label>
@@ -1015,6 +1016,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
               <th class="th-filter">ID number<input type="search" id="sel-idtext" inputmode="numeric" maxlength="13" placeholder="Type digits" aria-label="ID number contains"></th>
               <th class="th-filter">Cellphone<input type="search" id="sel-celltext" inputmode="tel" maxlength="16" placeholder="Type digits" aria-label="Cellphone contains"></th>
               <th class="th-filter">Local municipality<select id="sel-local" aria-label="Show one local municipality"><option value="">All</option></select></th><th class="th-filter">Ward<select id="sel-ward" aria-label="Show one ward" disabled><option value="">Pick a municipality</option></select></th>
+              <th class="th-filter">Home address<input type="search" id="sel-addrtext" maxlength="60" placeholder="Type part of it" aria-label="Home address contains"></th>
               <th class="th-filter">Applied for<select id="sel-facility" aria-label="Show one facility applied for"><option value="">All</option></select></th>
               <th class="th-filter">Qualification<select id="sel-qual" aria-label="Show one qualification"><option value="">All</option></select></th>
               <th class="th-filter">Documents<select id="sel-docs" aria-label="Show by document check">
@@ -4076,12 +4078,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   function poolFilters() {
     return { search: $('sel-search').value.trim(), from: $('sel-from').value, status: $('sel-filter').value, docs: $('sel-docs').value,
       group: $('sel-group').value, local: $('sel-local').value, ward: $('sel-ward').value, channel: $('sel-channel').value,
-      idText: $('sel-idtext').value.trim(), cellText: $('sel-celltext').value.trim(), facility: $('sel-facility').value,
+      idText: $('sel-idtext').value.trim(), cellText: $('sel-celltext').value.trim(),
+      addrText: $('sel-addrtext').value.trim().replace(/\s+/g, ' '), facility: $('sel-facility').value,
       qual: $('sel-qual').value };
   }
 
   // The column filters of the applicant list (not Search or Applicants).
-  var POOL_COLUMN_FILTERS = ['sel-channel', 'sel-group', 'sel-idtext', 'sel-celltext', 'sel-facility', 'sel-qual', 'sel-docs', 'sel-filter'];
+  var POOL_COLUMN_FILTERS = ['sel-channel', 'sel-group', 'sel-idtext', 'sel-celltext', 'sel-addrtext', 'sel-facility', 'sel-qual', 'sel-docs', 'sel-filter'];
 
   function markPoolFilters() {
     POOL_COLUMN_FILTERS.concat(['sel-local', 'sel-ward']).forEach(function (id) {
@@ -4183,7 +4186,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     if (!out.rows.length) {
       var tr0 = document.createElement('tr');
       var td0 = document.createElement('td');
-      td0.colSpan = 10;
+      td0.colSpan = 11;
       td0.className = 'empty';
       td0.textContent = c.all ? 'Nobody matches the search or the column filters.' : 'Nobody applied for this institution yet. Choose "Everyone living in the district".';
       tr0.appendChild(td0);
@@ -4229,6 +4232,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     addCell(tr, r.cell, '', true);
     addCell(tr, shortLocal(r.local));
     addCell(tr, r.ward, '', true);
+    addCell(tr, r.address || '').className = 'addr';
     var fc = addCell(tr, r.facility);
     if (r.drawn) {
       var dr = document.createElement('span');
@@ -4575,6 +4579,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         if (f.ward) shown.push('ward ' + f.ward.split('|').pop());
         if (f.idText) shown.push('ID contains ' + f.idText);
         if (f.cellText) shown.push('cellphone contains ' + f.cellText);
+        if (f.addrText) shown.push('address contains ' + f.addrText);
         // Only those with a status here: applicants not reviewed (or with a status elsewhere) are left out.
         var listed = out.rows.filter(function (r) { return !r.elsewhere && r.status; });
         if (!listed.length) {
@@ -4628,12 +4633,12 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   ['sel-filter', 'sel-channel', 'sel-facility', 'sel-qual'].forEach(function (id) {
     $(id).addEventListener('change', function () { loadPool(0); });
   });
-  // ID and cellphone: look up shortly after typing stops.
-  [['sel-idtext', 'idText'], ['sel-celltext', 'cellText']].forEach(function (x) {
+  // ID, cellphone and address: look up shortly after typing stops.
+  [['sel-idtext', 'idText'], ['sel-celltext', 'cellText'], ['sel-addrtext', 'addrText']].forEach(function (x) {
     var id = x[0], timer = null;
     var go = function () {
       clearTimeout(timer);
-      if (!selInst || $(id).value.trim() === (selPoolFilters[x[1]] || '')) return;
+      if (!selInst || $(id).value.trim().replace(/\s+/g, ' ') === (selPoolFilters[x[1]] || '')) return;
       loadPool(0);
     };
     $(id).addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(go, 600); });
