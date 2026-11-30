@@ -4928,6 +4928,33 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       '"Not suitable" and "Withdrawn" required a reason. A selection that made the youth or women target unreachable required a reason for the target not being met.',
       'Every change (status, document check, target reason) is kept with who made it and when, in the Selections, Document Checks, Target Reasons and Selection History tabs of the Google Sheet. The Applications master list is never changed by selection.'
   ];
+  // Everyone who worked on the selection, what they did and where (from the Selection History).
+  function peopleSection(r, heading, people, single) {
+    if (!people) return;
+    r.heading(heading, 'Everyone who changed a status or checked documents' + (single ? ' at this institution' : '') +
+      ', from the Selection History. Status changes count each time a status was set (Sh shortlisted, Se selected, Re reserve, ' +
+      'NS not suitable, Wd withdrawn).');
+    r.table([['Name', 18], ['Username', 12], ['Access', 13], ['Applic.', 7, 'right'], ['Sh', 5, 'right'], ['Se', 5, 'right'],
+      ['Re', 5, 'right'], ['NS', 5, 'right'], ['Wd', 5, 'right'], ['Docs', 6, 'right'], ['First action', 14.5], ['Last action', 14.5]],
+      people.map(function (p) {
+        return [p.name, p.username, (p.access || '').replace(/ \(all districts\)/, ''), num(p.applicants), num(p.shortlisted), num(p.selected),
+          num(p.reserve), num(p.notSuitable), num(p.withdrawn), num(p.docChecks), p.first, p.last];
+      }));
+    if (!single && people.length) {
+      r.para('Institutions each person worked on (number of actions):', 9.5, r.C.dark, true);
+      r.bullets(people.map(function (p) {
+        return p.name + (p.username ? ' (' + p.username + ')' : '') + ': ' +
+          p.institutions.map(function (x) { return x[0] + ' (' + num(x[1]) + ')'; }).join(', ');
+      }));
+    }
+  }
+  function loadPeople(extra) {
+    var s = session();
+    return post(Object.assign({ action: 'selectors', token: s.token }, extra)).then(function (out) {
+      return out && out.ok && out.people ? out.people : null;   // an older Apps Script: the section is left out
+    }).catch(function () { return null; });
+  }
+
   function controlsSection(r) {
     r.heading('Controls applied by the system');
     r.bullets(CONTROLS);
@@ -4993,7 +5020,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     return rows;
   }
 
-  function buildScopeAudit(out, logo, who) {
+  function buildScopeAudit(out, logo, who, people) {
     var t = targetsOf(out);
     var insts = out.institutions;
     var sum = function (k) { return insts.reduce(function (n, i) { return n + (i[k] || 0); }, 0); };
@@ -5098,11 +5125,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     r.heading(sec++ + '. Reasons targets were not met');
     r.table([['District', 13], ['Institution', 17], ['Target', 12], ['Reason', 32], ['Given by', 12], ['On', 14]], reasons);
 
+    peopleSection(r, sec++ + '. People who worked on the selection', people, false);
+
     controlsSection(r);
     return r.finish('Eastern Cape Department of Health - EPWP recruitment audit report - ' + out.scope);
   }
 
-  function buildInstitutionAudit(i, decided, logo, who, generated) {
+  function buildInstitutionAudit(i, decided, logo, who, generated, people) {
     var t = targetsOf();
     var r = auditPdf('EPWP General Worker recruitment: audit report', i.name + ', ' + i.district, generated, who, logo);
     var g = i.groups || {};
@@ -5145,6 +5174,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
           x.reason || ''];
       }), function (ri, ci, v) { return ci === 6 && v === 'Selected' ? '#0a6b3d' : null; });
     r.para('Docs: V verified, M missing, - not checked. Groups: Y youth, W woman, D person with a disability. The full history of each decision (who and when) is in the Selection History tab.', 8, r.C.muted);
+    peopleSection(r, (n + 1) + '. People who worked on the selection', people, true);
+
     controlsSection(r);
     return r.finish('Eastern Cape Department of Health - EPWP recruitment audit report - ' + i.name);
   }
@@ -5161,8 +5192,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var btn = this;
     btn.disabled = true;
     $('sel-audit-label').textContent = 'Preparing PDF...';
-    auditLogos().then(function (logo) {
-      saveAuditPdf(buildScopeAudit(out, logo, s.name + ' (' + s.username + ')'), logo, out.scope);
+    Promise.all([auditLogos(), loadPeople({ district: selDistrict() })]).then(function (res) {
+      var logo = res[0];
+      saveAuditPdf(buildScopeAudit(out, logo, s.name + ' (' + s.username + ')', res[1]), logo, out.scope);
     }).catch(function () {
       selAlert('The audit report could not be made. Please try again.');
     }).then(function () {
@@ -5179,13 +5211,14 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     btn.disabled = true;
     $('sel-inst-audit-label').textContent = 'Preparing PDF...';
     selAlert('');
-    Promise.all([post({ action: 'pool', token: s.token, institution: i.id, all: true, decided: true }), auditLogos()])
+    Promise.all([post({ action: 'pool', token: s.token, institution: i.id, all: true, decided: true }), auditLogos(),
+      loadPeople({ institution: i.id })])
       .then(function (res) {
         var out = res[0], logo = res[1];
         if (out && out.error === 'auth') return sessionEnded();
         if (!out || !out.ok) { selAlert((out && out.message) || 'The audit report could not be made.'); return; }
         var generated = (selData && selData.generated) || todayIso();
-        saveAuditPdf(buildInstitutionAudit(i, out.rows, logo, s.name + ' (' + s.username + ')', generated), logo, i.name);
+        saveAuditPdf(buildInstitutionAudit(i, out.rows, logo, s.name + ' (' + s.username + ')', generated, res[2]), logo, i.name);
       }).catch(function () {
         selAlert('The audit report could not be made. Check your internet connection and try again.');
       }).then(function () {

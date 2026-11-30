@@ -1396,6 +1396,7 @@ function doPost(e) {
       case 'verify': return json_(verify_(data, sessionUser_(data.token)));
       case 'target-reason': return json_(targetReason_(data, sessionUser_(data.token)));
       case 'document': return json_(document_(data, sessionUser_(data.token)));
+      case 'selectors': return json_(selectorsReport_(data, sessionUser_(data.token)));
       default: return json_(saveApplication_(data, null));
     }
   } catch (err) {
@@ -2844,6 +2845,70 @@ function pool_(data, user) {
     pageSize: PAGE_SIZE,
     rows: page.map(shape)
   };
+}
+
+/**
+ * For the audit reports: everyone who worked on the selection, with what they
+ * did and at which institutions, from the Selection History. Limited to one
+ * institution (data.institution) or to the user's scope (data.district for
+ * provincial users).
+ */
+function selectorsReport_(data, user) {
+  ensureAllocationTabs_();
+  var allocs = allocations_();
+  var only = String(data.institution || '');
+  var district = selectionScope_(data, user);
+  var byName = {};
+  allocs.forEach(function (a) {
+    if (!canSee_(user, a.district)) return;
+    if (only ? a.id !== only : district && a.district !== district) return;
+    byName[a.name] = a;
+  });
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SEL_LOG_SHEET);
+  var n = sheet ? sheet.getLastRow() - 1 : 0;
+  var rows = n > 0 ? sheet.getRange(2, 1, n, SEL_LOG_HEADERS.length).getValues() : [];
+  var people = {};
+  rows.forEach(function (h) {
+    var inst = byName[String(h[3] || '').split(' > ').pop().trim()];
+    if (!inst) return;
+    var by = String(h[7] || '').trim();
+    if (!by || by === 'System correction') return;
+    var m = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(by);
+    var key = (m ? m[2] : by).toLowerCase();
+    var p = people[key] || (people[key] = { name: m ? m[1] : by, username: m ? m[2] : '', access: '', actions: 0,
+      to: {}, docChecks: 0, reasons: 0, applicants: {}, insts: {}, first: null, last: null });
+    var when = h[0] instanceof Date ? h[0] : new Date(h[0]);
+    var from = String(h[4] || ''), to = String(h[5] || '');
+    p.actions++;
+    if (/^Documents:/.test(from) || /^Documents:/.test(to)) p.docChecks++;
+    else if (/^Target reason/.test(from) || /^Target reason/.test(to)) p.reasons++;
+    else p.to[to] = (p.to[to] || 0) + 1;
+    if (h[1]) p.applicants[String(h[1])] = 1;
+    p.insts[inst.name] = (p.insts[inst.name] || 0) + 1;
+    if (!isNaN(when.getTime())) {
+      if (!p.first || when < p.first) p.first = when;
+      if (!p.last || when > p.last) p.last = when;
+    }
+  });
+  var users = getUsersSheet_();
+  if (users.getLastRow() > 1) {
+    users.getRange(2, 1, users.getLastRow() - 1, 3).getDisplayValues().forEach(function (u) {
+      var p = people[String(u[0]).trim().toLowerCase()];
+      if (p) { p.access = u[2]; if (!p.name) p.name = u[1]; }
+    });
+  }
+  var fmt = function (d) { return d ? Utilities.formatDate(d, TIME_ZONE, 'yyyy-MM-dd HH:mm') : ''; };
+  var list = Object.keys(people).map(function (k) {
+    var p = people[k];
+    return {
+      name: p.name, username: p.username, access: p.access, actions: p.actions, applicants: Object.keys(p.applicants).length,
+      shortlisted: p.to.Shortlisted || 0, selected: p.to.Selected || 0, reserve: p.to.Reserve || 0,
+      notSuitable: p.to['Not suitable'] || 0, withdrawn: p.to.Withdrawn || 0, cleared: p.to['Not reviewed'] || 0,
+      docChecks: p.docChecks, reasons: p.reasons, first: fmt(p.first), last: fmt(p.last),
+      institutions: Object.keys(p.insts).sort().map(function (nm) { return [nm, p.insts[nm]]; })
+    };
+  }).sort(function (a, b) { return b.actions - a.actions || (a.name < b.name ? -1 : 1); });
+  return { ok: true, people: list };
 }
 
 /** HR gives an applicant a status at an institution (or clears it). Every change is logged. */

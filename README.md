@@ -397,6 +397,14 @@ whether it is met, and the process followed (the 7 steps) and the controls:
 for selection, everyone selected. In the institution's files the achieved numbers
 are read fresh from the decisions when the file is made.
 
+**People who worked on the selection.** Every audit report (institution, district
+and province) has a section listing each person who changed a status or checked
+documents, from the Selection History: name, username, access, applicants dealt
+with, how many times they set Shortlisted, Selected, Reserve, Not suitable and
+Withdrawn, document checks, and their first and last action. The district and
+province reports also list the hospitals each person worked on, with the number
+of actions at each.
+
 The audit reports (institution, district and province) carry the department logo at the top left and the Coega Development Corporation logo (`assets/coega-logo.png`) at the top right, at the same height.
 
 The PDF is made in the browser from the figures on screen, with the department
