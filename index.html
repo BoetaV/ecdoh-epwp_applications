@@ -4637,7 +4637,11 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       var lh = 46;
       doc.image(PDF_M, y, lh * logo.w / logo.h, lh);
       // The Coega Development Corporation logo, top right, at the same height.
-      if (logo.partner) { var pw = lh * logo.partner.w / logo.partner.h; doc.image(PDF_W - PDF_M - pw, y, pw, lh, 'Im2'); }
+      // A little larger than the department logo (its picture has more white space), centred on the same line.
+      if (logo.partner) {
+        var ph = 60, pw = ph * logo.partner.w / logo.partner.h;
+        doc.image(PDF_W - PDF_M - pw, y - (ph - lh) / 2, pw, ph, 'Im2');
+      }
       y += lh + 14;
     }
     doc.rect(0, y, PDF_W, 4, '#ffd21f');
