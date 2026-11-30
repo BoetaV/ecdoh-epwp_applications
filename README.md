@@ -388,6 +388,8 @@ whether it is met, and the process followed (the 7 steps) and the controls:
 for selection, everyone selected. In the institution's files the achieved numbers
 are read fresh from the decisions when the file is made.
 
+The audit reports (institution, district and province) carry the department logo at the top left and the Coega Development Corporation logo (`assets/coega-logo.png`) at the top right, at the same height.
+
 The PDF is made in the browser from the figures on screen, with the department
 logo, the date of the figures and who produced it. The full history of every
 change stays in the Selection History tab of the Sheet.

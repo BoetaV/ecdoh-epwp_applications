@@ -2785,19 +2785,21 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       doc.ops.push('BT /' + (bold ? 'F2' : 'F1') + ' ' + size + ' Tf ' + rgb(color || '#14261c') + ' rg ' + n2(x) + ' ' +
         n2(PDF_H - y) + ' Td (' + s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)') + ') Tj ET');
     };
-    doc.image = function (x, y, w, h) {
-      doc.ops.push('q ' + n2(w) + ' 0 0 ' + n2(h) + ' ' + n2(x) + ' ' + n2(PDF_H - y - h) + ' cm /Im1 Do Q');
+    doc.image = function (x, y, w, h, name) {
+      doc.ops.push('q ' + n2(w) + ' 0 0 ' + n2(h) + ' ' + n2(x) + ' ' + n2(PDF_H - y - h) + ' cm /' + (name || 'Im1') + ' Do Q');
     };
     doc.newPage();
     return doc;
   }
 
+  // img: the department logo (/Im1); img.partner: a second logo (/Im2), for example Coega's.
   function pdfBlob(doc, img) {
     var chunks = [], offsets = [], length = 0;
     function add(x) { var b = typeof x === 'string' ? latin1(x) : x; chunks.push(b); length += b.length; }
     function obj(n, parts) { offsets[n] = length; add(n + ' 0 obj\n'); parts.forEach(add); add('\nendobj\n'); }
     add('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
-    var first = 6, count = doc.pages.length;
+    var first = 7, count = doc.pages.length;
+    var img2 = img && img.partner;
     var kids = doc.pages.map(function (p, i) { return (first + i * 2) + ' 0 R'; }).join(' ');
     obj(1, ['<< /Type /Catalog /Pages 2 0 R >>']);
     obj(2, ['<< /Type /Pages /Kids [' + kids + '] /Count ' + count + ' >>']);
@@ -2810,10 +2812,17 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     } else {
       obj(5, ['<< >>']);
     }
+    if (img2) {
+      obj(6, ['<< /Type /XObject /Subtype /Image /Width ' + img2.w + ' /Height ' + img2.h +
+        ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + img2.bytes.length + ' >>\nstream\n',
+        img2.bytes, '\nendstream']);
+    } else {
+      obj(6, ['<< >>']);
+    }
     doc.pages.forEach(function (ops, i) {
       var content = ops.join('\n');
       obj(first + i * 2, ['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PDF_W + ' ' + PDF_H + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>' +
-        (img ? ' /XObject << /Im1 5 0 R >>' : '') + ' >> /Contents ' + (first + i * 2 + 1) + ' 0 R >>']);
+        (img ? ' /XObject << /Im1 5 0 R' + (img2 ? ' /Im2 6 0 R' : '') + ' >>' : '') + ' >> /Contents ' + (first + i * 2 + 1) + ' 0 R >>']);
       obj(first + i * 2 + 1, ['<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream']);
     });
     var size = first + count * 2;
@@ -2825,7 +2834,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   }
 
   // The department logo as a JPEG for the PDF, or null if it cannot be loaded.
-  function logoJpeg() {
+  function logoJpeg(src) {
     return new Promise(function (resolve) {
       var img = new Image();
       img.onload = function () {
@@ -2841,7 +2850,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         } catch (e) { resolve(null); }
       };
       img.onerror = function () { resolve(null); };
-      img.src = 'assets/logo.png';
+      img.src = src || 'assets/logo.png';
     });
   }
 
@@ -4611,12 +4620,26 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     return lines;
   }
 
+  // The department logo, with the Coega Development Corporation logo as partner, for the audit reports.
+  function auditLogos() {
+    return Promise.all([logoJpeg(), logoJpeg('assets/coega-logo.png')]).then(function (l) {
+      if (l[0] && l[1]) l[0].partner = l[1];
+      return l[0];
+    });
+  }
+
   function auditPdf(title, scope, generated, who, logo) {
     var doc = pdfDoc();
     var C = { green: '#0a6b3d', dark: '#06402b', muted: '#4d5f54', pale: '#f3f9f2', line: '#cfdcd1', amber: '#b26a00', red: '#7a1610' };
     var right = PDF_W - PDF_M, bottom = PDF_H - 56, width = right - PDF_M;
     var y = 34;
-    if (logo) { var lh = 46; doc.image(PDF_M, y, lh * logo.w / logo.h, lh); y += lh + 14; }
+    if (logo) {
+      var lh = 46;
+      doc.image(PDF_M, y, lh * logo.w / logo.h, lh);
+      // The Coega Development Corporation logo, top right, at the same height.
+      if (logo.partner) { var pw = lh * logo.partner.w / logo.partner.h; doc.image(PDF_W - PDF_M - pw, y, pw, lh, 'Im2'); }
+      y += lh + 14;
+    }
     doc.rect(0, y, PDF_W, 4, '#ffd21f');
     y += 24;
     doc.text(PDF_M, y, title, 17, true, C.dark);
@@ -5089,7 +5112,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var btn = this;
     btn.disabled = true;
     $('sel-audit-label').textContent = 'Preparing PDF...';
-    logoJpeg().then(function (logo) {
+    auditLogos().then(function (logo) {
       saveAuditPdf(buildScopeAudit(out, logo, s.name + ' (' + s.username + ')'), logo, out.scope);
     }).catch(function () {
       selAlert('The audit report could not be made. Please try again.');
@@ -5107,7 +5130,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     btn.disabled = true;
     $('sel-inst-audit-label').textContent = 'Preparing PDF...';
     selAlert('');
-    Promise.all([post({ action: 'pool', token: s.token, institution: i.id, all: true, decided: true }), logoJpeg()])
+    Promise.all([post({ action: 'pool', token: s.token, institution: i.id, all: true, decided: true }), auditLogos()])
       .then(function (res) {
         var out = res[0], logo = res[1];
         if (out && out.error === 'auth') return sessionEnded();
