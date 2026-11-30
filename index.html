@@ -4151,7 +4151,6 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   function renderPool(out) {
     var c = out.counts;
     var parts = [];
-    if (c.none) parts.push(num(c.none) + ' not reviewed');
     SEL_STATUSES.forEach(function (st) { if (c[st]) parts.push(num(c[st]) + ' ' + st.toLowerCase()); });
     if (c.elsewhere) parts.push(num(c.elsewhere) + ' already with a status at another institution');
     var who = out.from === 'district' ? 'living in ' + out.institution.district :
@@ -4537,7 +4536,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         if (f.ward) shown.push('ward ' + f.ward.split('|').pop());
         if (f.idText) shown.push('ID contains ' + f.idText);
         if (f.cellText) shown.push('cellphone contains ' + f.cellText);
-        var rows = out.rows.map(function (r) {
+        // Only those with a status here: applicants not reviewed (or with a status elsewhere) are left out.
+        var listed = out.rows.filter(function (r) { return !r.elsewhere && r.status; });
+        if (!listed.length) {
+          selAlert('Nobody in this list has a status at ' + out.institution.name + ' yet, so there is nothing to download.');
+          return;
+        }
+        var rows = listed.map(function (r) {
           var here = r.elsewhere ? '' : r.status;
           return [r.ref, here || 'Not reviewed', here ? r.reason : '', here ? r.statusBy : '', here ? r.statusOn : '',
             r.elsewhere ? 'Already ' + r.status.toLowerCase() + ' at ' + r.elsewhere : '', r.name, r.surname, r.id, r.gender, r.age === null ? '' : String(r.age),
@@ -4563,7 +4568,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             (selData && selData.generated) || todayIso(), crit.plan, crit.on, crit.selected,
             [['', '', '', '', ''], ['THIS LIST', (out.from === 'district' ? 'Everyone living in the district' : out.from === 'direct' ?
               'Applied for this institution directly' : out.from === 'drawn' ? 'Drawn from ' + out.institution.takesFrom : 'Applicants for this institution') +
-              (shown.length ? '; filters: ' + shown.join(', ') : '; no filters') + '. ' + num(out.rows.length) + ' applicant' + (out.rows.length === 1 ? '' : 's') + '.', '', '', '']])]
+              (shown.length ? '; filters: ' + shown.join(', ') : '; no filters') + '. ' + num(listed.length) + ' applicant' + (listed.length === 1 ? '' : 's') +
+              ' with a status here (shortlisted, selected, reserve, not suitable or withdrawn); applicants not reviewed are left out.', '', '', '']])]
         }), 'EPWP_Selection_' + fileSafe(out.institution.name) + (out.from === 'district' ? '_whole_district' : '') + '_' + todayIso() + '.xlsx');
       }).catch(function () {
         selAlert('The download could not be prepared. Check your internet connection and try again.');
