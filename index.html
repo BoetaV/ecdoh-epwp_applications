@@ -4948,6 +4948,19 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       }));
     }
   }
+  // The latest figures for the audit reports (others may have shortlisted since the page was loaded).
+  function freshInstitutions() {
+    var s = session();
+    return post({ action: 'institutions', token: s.token, district: selDistrict() }).then(function (out) {
+      if (!out || !out.ok || !out.institutions) return null;
+      selData = out;
+      if (selInst) {
+        var now = out.institutions.filter(function (x) { return x.id === selInst.id; })[0];
+        if (now) Object.assign(selInst, now);
+      }
+      return out;
+    }).catch(function () { return null; });
+  }
   function loadPeople(extra) {
     var s = session();
     return post(Object.assign({ action: 'selectors', token: s.token }, extra)).then(function (out) {
@@ -5037,7 +5050,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       ['Posts', num(posts), insts.length + ' institutions' + (kept ? ', ' + kept + ' reserved' : '')],
       ['Applications', num(out.applicationsTotal || 0), (ch.online !== undefined ? num(ch.online) + ' online, ' + num(ch.captured) + ' paper' : '')],
       ['Applicants per post', perPost(out.applicationsTotal || 0, posts), ''],
-      ['Shortlisted', num(sum('shortlisted')), ''],
+      ['On the shortlist', num(sum('shortlisted') + sum('reserve') + sum('selected')), num(sum('shortlisted')) + ' shortlisted, ' +
+        num(sum('reserve')) + ' reserve, rest selected'],
       ['Selected', num(sum('selected')), pct(sum('selected'), posts) + ' of the posts'],
       ['Reserve', num(sum('reserve')), 'In case someone declines'],
       ['Posts still open', num(sum('open')), ''],
@@ -5045,7 +5059,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     ]);
     r.table([['Stage', 40], ['Number', 15, 'right'], ['Notes', 45]], [
       ['Applications received', num(out.applicationsTotal || 0), ch.online !== undefined ? num(ch.online) + ' online, ' + num(ch.captured) + ' paper (captured or imported)' : ''],
-      ['Shortlisted', num(sum('shortlisted')), ''],
+      ['On the shortlist', num(sum('shortlisted') + sum('reserve') + sum('selected')), 'Everyone shortlisted, on reserve or selected (as on the system)'],
+      ['  Still shortlisted', num(sum('shortlisted')), 'No final decision yet'],
       ['Selected', num(sum('selected')), 'Both documents verified before selection'],
       ['Reserve', num(sum('reserve')), ''],
       ['Not suitable', num(sum('notSuitable')), 'Reason recorded for each'],
@@ -5065,7 +5080,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var byD = {};
     insts.forEach(function (i) {
       var d = byD[i.district] = byD[i.district] || { posts: 0, apps: 0, sl: 0, se: 0, open: 0, slg: [], seg: [] };
-      d.posts += i.posts; d.sl += i.shortlisted; d.se += i.selected; d.open += i.open;
+      d.posts += i.posts; d.sl += i.shortlisted + i.reserve + i.selected; d.se += i.selected; d.open += i.open;
       if (i.groups) { d.slg.push(i.groups.Shortlisted); d.seg.push(i.groups.Selected); }
     });
     var names = Object.keys(byD).sort();
@@ -5094,7 +5109,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     r.table(iCols, insts.map(function (i) { return crRow((ratioOf(i) === 3 ? '[1:3] ' : '') + i.name + (names.length > 1 ? ' (' + i.district.replace(/ District$| Metro$/, '') + ')' : ''), shortlistPlan([i]), onShortlist(i.groups)); }), crColour);
     if (names.length > 1) {
       r.heading(sec++ + '. Per district', 'Selected shares against the targets (Y youth, W women, D persons with disabilities).');
-      r.table([['District', 24], ['Posts', 7, 'right'], ['Applications', 11, 'right'], ['Shortlisted', 10, 'right'],
+      r.table([['District', 24], ['Posts', 7, 'right'], ['Applications', 11, 'right'], ['On shortlist', 10, 'right'],
         ['Selected', 9, 'right'], ['Open', 7, 'right'], ['Y selected', 10, 'right'], ['W selected', 10, 'right'], ['D selected', 10, 'right']],
         names.map(function (n) {
           var d = byD[n], g = sumGroups(d.seg), a = (out.applicationGroupsByDistrict || {})[n] || { n: 0 };
@@ -5106,13 +5121,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         });
     }
 
-    r.heading(sec++ + '. Per institution', 'Selected shares against the targets. Docs: shortlisted, reserve and selected with both documents verified.');
-    r.table([['Institution', 26], ['District', 15], ['Posts', 6, 'right'], ['Appl.', 7, 'right'], ['Short.', 7, 'right'],
+    r.heading(sec++ + '. Per institution', 'Selected shares against the targets. On SL: on the shortlist (shortlisted, reserve or selected). Docs: shortlisted, reserve and selected with both documents verified.');
+    r.table([['Institution', 26], ['District', 15], ['Posts', 6, 'right'], ['Appl.', 7, 'right'], ['On SL', 7, 'right'],
       ['Sel.', 6, 'right'], ['Open', 6, 'right'], ['Docs', 8, 'right'], ['Y', 6, 'right'], ['W', 6, 'right'], ['D', 6, 'right']],
       insts.map(function (i) {
         var g = i.groups ? i.groups.Selected : null;
         return [i.name + (Object.keys(i.reasons || {}).length ? ' *' : ''), i.district, num(i.posts), num(i.applications),
-          num(i.shortlisted), num(i.selected), num(i.open), (i.verified || 0) + '/' + (i.active || 0),
+          num(i.shortlisted + i.reserve + i.selected), num(i.selected), num(i.open), (i.verified || 0) + '/' + (i.active || 0),
           pctOf(g, 'youth'), pctOf(g, 'women'), pctOf(g, 'pwd')];
       }), function (ri, ci, v) {
         if (ci < 8 || v === '-') return null;
@@ -5143,7 +5158,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     r.kpis([
       ['Posts', num(i.posts), ''],
       ['Applications', num(i.applications), perPost(i.applications, i.posts) + ' per post'],
-      ['Shortlisted', num(i.shortlisted), ''],
+      ['On the shortlist', num(i.shortlisted + i.reserve + i.selected), num(i.shortlisted) + ' shortlisted, ' + num(i.reserve) +
+        ' reserve, rest selected'],
       ['Selected', num(i.selected), i.posts && !i.open ? 'All posts filled' : num(i.open) + ' still open'],
       ['Reserve', num(i.reserve), ''],
       ['Not suitable', num(i.notSuitable), ''],
@@ -5192,8 +5208,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var btn = this;
     btn.disabled = true;
     $('sel-audit-label').textContent = 'Preparing PDF...';
-    Promise.all([auditLogos(), loadPeople({ district: selDistrict() })]).then(function (res) {
+    Promise.all([auditLogos(), loadPeople({ district: selDistrict() }), freshInstitutions()]).then(function (res) {
       var logo = res[0];
+      if (res[2]) { out = res[2]; renderSel(); }
       saveAuditPdf(buildScopeAudit(out, logo, s.name + ' (' + s.username + ')', res[1]), logo, out.scope);
     }).catch(function () {
       selAlert('The audit report could not be made. Please try again.');
@@ -5212,9 +5229,10 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     $('sel-inst-audit-label').textContent = 'Preparing PDF...';
     selAlert('');
     Promise.all([post({ action: 'pool', token: s.token, institution: i.id, all: true, decided: true }), auditLogos(),
-      loadPeople({ institution: i.id })])
+      loadPeople({ institution: i.id }), freshInstitutions()])
       .then(function (res) {
         var out = res[0], logo = res[1];
+        if (res[3]) renderInstHead();
         if (out && out.error === 'auth') return sessionEnded();
         if (!out || !out.ok) { selAlert((out && out.message) || 'The audit report could not be made.'); return; }
         var generated = (selData && selData.generated) || todayIso();
