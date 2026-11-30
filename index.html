@@ -4537,7 +4537,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             (r.docs && r.docs.id) || 'Not checked', (r.docs && r.docs.results) || 'Not checked', (r.docs && r.docs.note) || '',
             (r.docs && r.docs.by) || '', (r.docs && r.docs.on) || '', r.receivedAt || '', r.dateReceived || '',
             r.groups && r.groups.youth ? 'Yes' : 'No', r.groups && r.groups.women ? 'Yes' : 'No', r.groups && r.groups.pwd ? 'Yes' : 'No',
-            r.drawn ? 'Drawn from ' + r.facility : 'Applied directly'];
+            r.drawn ? 'Drawn from ' + r.facility : 'Applied directly', r.alt || ''];
         });
         downloadBlob(buildXlsx({
           sheet: 'Applicants', title: 'EPWP selection - ' + out.institution.name, scope: out.institution.district,
@@ -4545,7 +4545,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             'Surname', 'ID number', 'Gender', 'Age', 'Disability', 'Cellphone', 'Home address', 'District', 'Local municipality', 'Ward',
             'Applied for', 'Qualification', 'Advertised qualification', 'How applied', 'Paper documents', 'ID document', 'Proof of results',
             'ID document check', 'Proof of results check', 'Check note', 'Checked by', 'Checked on', 'Paper form handed in at',
-            'Paper form received on', 'Youth (18 to 35)', 'Woman', 'Person with a disability', 'Applied directly or drawn'],
+            'Paper form received on', 'Youth (18 to 35)', 'Woman', 'Person with a disability', 'Applied directly or drawn',
+            'Alternative number'],
           links: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1],
           numeric: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
           rows: rows,

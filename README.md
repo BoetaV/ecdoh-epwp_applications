@@ -218,6 +218,15 @@ Excel downloads show how many applied directly and how many were drawn. These
 are set in the last two columns of `docs/allocation per institution.csv`
 (*Aplication from* and *Note*) and in the Allocations tab.
 
+**Phone numbers in the Selections tab.** The Selections tab (everyone given a
+status) ends with **Cellphone** and **Alternative number**, taken from the
+Applications tab. New decisions write them straight away. For the decisions made
+before this version, they are filled in once, on the first request after it is
+deployed, matched by reference number and checked against the ID number (a row
+whose ID number does not match stays empty and is listed in the Corrections tab,
+with a summary line). The institution's Excel download also ends with the
+alternative number, and cellphone numbers keep their leading 0.
+
 **Selector Dashboard (in the Sheet only).** For the supervisor of the selection
 teams, the Sheet has a **Selector Dashboard** tab (not shown on the website). It
 is rebuilt from the Selection History, Selections and Document Checks tabs with

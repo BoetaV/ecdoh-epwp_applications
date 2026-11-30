@@ -1214,20 +1214,80 @@ var MOVE_TO_CHRIS_HANI = {
   why: 'Molteno Hosp (Inxuba Yethemba), Sterkstroom Hosp (Enoch Mgijima) and Dordrecht Hosp (Emalahleni) are in Chris Hani District, not Joe Gqabi District'
 };
 
+var SELECTION_PHONES = { id: 'selection-phones-2026-11-30' };
+var CORRECTIONS = [
+  { id: MOVE_TO_CHRIS_HANI.id, run: function () { return moveToChrisHani_(MOVE_TO_CHRIS_HANI); } },
+  { id: SELECTION_PHONES.id, run: function () { return fillSelectionPhones_(); } }
+];
+
 function applyCorrections_() {
-  var c = MOVE_TO_CHRIS_HANI;
   var props = PropertiesService.getScriptProperties();
-  if (props.getProperty('correction:' + c.id)) return;
+  var todo = CORRECTIONS.filter(function (c) { return !props.getProperty('correction:' + c.id); });
+  if (!todo.length) return;
   var lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
-    if (props.getProperty('correction:' + c.id)) return;
-    var result = moveToChrisHani_(c);
-    props.setProperty('correction:' + c.id, JSON.stringify(result));
+    todo.forEach(function (c) {
+      if (props.getProperty('correction:' + c.id)) return;
+      props.setProperty('correction:' + c.id, JSON.stringify(c.run()));
+    });
     bumpData_();
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * The Selections tab did not have the applicants' phone numbers. Add the
+ * Cellphone and Alternative number columns at the end and fill them from the
+ * Applications tab, matched by reference number and checked against the ID
+ * number. A row whose ID number does not match is left empty and listed in
+ * the Corrections tab.
+ */
+function fillSelectionPhones_() {
+  var why = 'Phone numbers added to the Selections tab from the Applications tab (matched by reference and ID number)';
+  var sheet = selectionsSheet_();
+  var n = sheet.getLastRow() - 1;
+  var out = { filled: 0, mismatched: 0, notFound: 0 };
+  var log = [], now = new Date();
+  if (n > 0) {
+    var apps = getSheet_();
+    var vals = readRows_(apps, ['Reference', 'SouthAfricanID', 'CellphoneNumber', 'AlternativeNumber']);
+    var col = {};
+    HEADERS.forEach(function (h, i) { col[h] = i; });
+    var byRef = {};
+    vals.forEach(function (row) { byRef[String(row[col.Reference]).trim()] = row; });
+    var sel = sheet.getRange(2, 1, n, 3).getValues();
+    var phones = sel.map(function (r, i) {
+      var ref = String(r[0]).trim();
+      if (!ref) return ['', ''];
+      var app = byRef[ref];
+      var digits = function (v) { return String(v === undefined || v === null ? '' : v).replace(/\D/g, ''); };
+      if (!app) {
+        out.notFound++;
+        log.push([now, SELECTION_PHONES.id, SEL_SHEET, ref + ' (row ' + (i + 2) + ')', 'Cellphone', '', '', 'Reference not found in Applications']);
+        return ['', ''];
+      }
+      if (digits(app[col.SouthAfricanID]) !== digits(r[2])) {
+        out.mismatched++;
+        log.push([now, SELECTION_PHONES.id, SEL_SHEET, ref + ' (row ' + (i + 2) + ')', 'Cellphone', '', '',
+          'ID number in Selections (' + digits(r[2]) + ') does not match Applications; left empty']);
+        return ['', ''];
+      }
+      out.filled++;
+      return [phoneText_(app[col.CellphoneNumber]), phoneText_(app[col.AlternativeNumber])];
+    });
+    var c = SEL_HEADERS.indexOf('Cellphone') + 1;
+    sheet.getRange(2, c, n, 2).setNumberFormat('@').setValues(phones);
+  }
+  log.push([now, SELECTION_PHONES.id, SEL_SHEET, '', 'Cellphone, Alternative number', '', '',
+    why + ': ' + out.filled + ' rows filled, ' + out.mismatched + ' ID number mismatches, ' + out.notFound + ' references not found']);
+  var cs = headedSheet_(CORRECTIONS_SHEET, CORRECTIONS_HEADERS);
+  var start = cs.getLastRow() + 1;
+  cs.getRange(start, 1, log.length, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  cs.getRange(start, 1, log.length, CORRECTIONS_HEADERS.length).setValues(log);
+  SpreadsheetApp.flush();
+  return out;
 }
 
 /**
@@ -2146,7 +2206,9 @@ var RESERVED_HEADERS = ['District', 'Posts', 'Duplicate line removed from the al
 var ALLOC_HEADERS = ['District', 'Institution', 'Posts', 'Applications come from (facility on the form)', 'Local municipality',
   'Also takes applications from (nearby facility)', 'Note'];
 var SEL_SHEET = 'Selections';
-var SEL_HEADERS = ['Reference', 'Applicant', 'ID number', 'District', 'Institution', 'Status', 'Reason', 'Updated by', 'Updated on'];
+// The applicant's phone numbers come last (added later), so the earlier columns keep their place.
+var SEL_HEADERS = ['Reference', 'Applicant', 'ID number', 'District', 'Institution', 'Status', 'Reason', 'Updated by', 'Updated on',
+  'Cellphone', 'Alternative number'];
 var SEL_LOG_SHEET = 'Selection History';
 var SEL_LOG_HEADERS = ['Timestamp', 'Reference', 'Applicant', 'Institution', 'From', 'To', 'Reason', 'By'];
 var SEL_STATUSES = ['Shortlisted', 'Selected', 'Reserve', 'Not suitable', 'Withdrawn'];
@@ -2419,9 +2481,32 @@ function targetReason_(data, user) {
   }
 }
 
+/**
+ * The Selections tab, with any headings added in a later version (the phone
+ * numbers) written at the end of a tab made by an earlier one.
+ */
+function selectionsSheet_() {
+  var sheet = headedSheet_(SEL_SHEET, SEL_HEADERS);
+  var width = sheet.getLastColumn();
+  if (width < SEL_HEADERS.length) {
+    sheet.getRange(1, width + 1, 1, SEL_HEADERS.length - width).setValues([SEL_HEADERS.slice(width)])
+      .setFontWeight('bold').setBackground('#0a6b3d').setFontColor('#ffffff');
+    sheet.getRange(2, width + 1, Math.max(1, sheet.getMaxRows() - 1), SEL_HEADERS.length - width).setNumberFormat('@');
+  }
+  return sheet;
+}
+
+/** A phone number as text with its leading 0 (Sheets may have turned it into a number). */
+function phoneText_(v) {
+  var t = String(v === undefined || v === null ? '' : v).replace(/^'/, '').trim();
+  if (!t) return '';
+  var p = importPhone_(v);
+  return p.ok ? p.number : t;
+}
+
 /** The current status of everyone HR has looked at, by reference number. */
 function selections_() {
-  var sheet = headedSheet_(SEL_SHEET, SEL_HEADERS);
+  var sheet = selectionsSheet_();
   var last = sheet.getLastRow();
   var rows = last < 2 ? [] : sheet.getRange(2, 1, last - 1, SEL_HEADERS.length).getValues();
   var map = {};
@@ -2638,7 +2723,7 @@ function pool_(data, user) {
   var tally = function (o, k) { o[k] = (o[k] || 0) + 1; };
 
   var values = readRows_(getSheet_(), ['Reference', 'Name', 'Surname', 'SouthAfricanID', 'DateOfBirth', 'Gender',
-    'DisabilityStatus', 'CurrentAddress', 'CellphoneNumber', 'District', 'LocalMunicipality', 'NearestFacility', 'MunicipalWardNo',
+    'DisabilityStatus', 'CurrentAddress', 'CellphoneNumber', 'AlternativeNumber', 'District', 'LocalMunicipality', 'NearestFacility', 'MunicipalWardNo',
     'HighestSchoolLevel', 'ID Document (link)', 'Proof of Results (link)', 'Channel', 'Date Received', 'Received At',
     'Paper Documents']);
   var col = {};
@@ -2710,7 +2795,8 @@ function pool_(data, user) {
       id: String(row[col.SouthAfricanID]).replace(/^'/, ''),
       gender: String(row[col.Gender]), age: applicantAge_(row, col, now),
       disability: String(row[col.DisabilityStatus]),
-      cell: String(row[col.CellphoneNumber]).replace(/^'/, ''),
+      cell: phoneText_(row[col.CellphoneNumber]),
+      alt: phoneText_(row[col.AlternativeNumber]),
       address: String(row[col.CurrentAddress] || '').replace(/^'/, ''),
       district: displayDistrict_(String(row[col.District])),
       local: String(row[col.LocalMunicipality]), ward: wardOf_(row[col.MunicipalWardNo]),
@@ -2876,11 +2962,12 @@ function select_(data, user) {
     var now = new Date();
     var by = user.name + ' (' + user.username + ')';
     var values = [ref, safeCell_(applicant), String(row[col.SouthAfricanID]).replace(/^'/, ''), displayDistrict_(inst.district),
-      safeCell_(inst.name), status, safeCell_(reason), safeCell_(by), now];
-    var sheet = headedSheet_(SEL_SHEET, SEL_HEADERS);
+      safeCell_(inst.name), status, safeCell_(reason), safeCell_(by), now,
+      phoneText_(row[col.CellphoneNumber]), phoneText_(row[col.AlternativeNumber])];
+    var sheet = selectionsSheet_();
     var target = current ? current.row : sheet.getLastRow() + 1;
-    sheet.getRange(target, 1, 1, SEL_HEADERS.length - 1).setNumberFormat('@');
-    sheet.getRange(target, SEL_HEADERS.length).setNumberFormat('yyyy-mm-dd hh:mm');
+    sheet.getRange(target, 1, 1, SEL_HEADERS.length).setNumberFormat('@');
+    sheet.getRange(target, 9).setNumberFormat('yyyy-mm-dd hh:mm');
     sheet.getRange(target, 1, 1, SEL_HEADERS.length).setValues([values]);
     var log = headedSheet_(SEL_LOG_SHEET, SEL_LOG_HEADERS);
     var logRow = log.getLastRow() + 1;
