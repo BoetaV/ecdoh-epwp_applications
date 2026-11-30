@@ -254,6 +254,15 @@ for permission to run it on a timer). It shows:
 Only counts and the selectors' names are shown, never applicants' details. The
 tab is rebuilt each time, so do not type in it.
 
+**Applicants already taken at another institution.** Where institutions share
+applicants (for example Kuyasa CHC drawing from Cofimvaba Hosp), the summary
+above an institution's list says who is already taken elsewhere, for example
+"Already at another institution: 1 selected and 2 shortlisted at Cofimvaba Hosp",
+with a **Show them** link that lists exactly those people (also *Already at
+another institution* in the Status heading). Their rows are greyed and marked
+"Already selected at Cofimvaba Hosp", and their status cannot be changed here:
+"Cannot be chosen here: clear the status at Cofimvaba Hosp first".
+
 **Corrections to the data.** Molteno Hosp (Inxuba Yethemba), Sterkstroom Hosp
 (Enoch Mgijima) and Dordrecht Hosp (Emalahleni) are in Chris Hani District; the
 facility list also had them under Joe Gqabi. Their posts (6 each) are now counted

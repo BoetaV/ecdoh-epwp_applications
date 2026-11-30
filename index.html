@@ -395,6 +395,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 .takes { display: block; margin-top: 2px; color: var(--green-700); font-size: 12px; font-weight: 700; }
 .st.elsewhere { display: block; width: fit-content; max-width: 100%; white-space: normal; margin-bottom: 6px; }
 .st.elsewhere.Selected { background: #7a1610; color: var(--white); }
+.table-wrap tr.row-taken td { background: #f1f1ee; color: #6b716c; }
+.sel-pool-summary .taken, #sel-pool-summary .taken { color: #7a1610; font-weight: 700; }
 .table-wrap th.th-filter { vertical-align: top; }
 .th-filter select { display: block; margin-top: 4px; width: 100%; min-width: 120px; max-width: 200px; padding: 2px 4px; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink); background: var(--white); border: 0; border-radius: 6px; }
 .th-filter select:disabled { color: var(--muted); background: #e6ece7; }
@@ -1021,7 +1023,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
               <th class="th-filter">Status<select id="sel-filter" aria-label="Show one status">
                 <option value="">All</option><option value="none">Not reviewed</option><option value="Shortlisted">Shortlisted</option>
                 <option value="Selected">Selected</option><option value="Reserve">Reserve</option><option value="Not suitable">Not suitable</option>
-                <option value="Withdrawn">Withdrawn</option><option value="elsewhere">Status at another institution</option></select></th>
+                <option value="Withdrawn">Withdrawn</option><option value="elsewhere">Already at another institution</option></select></th>
             </tr>
           </thead>
           <tbody id="sel-pool-body"></tbody>
@@ -4152,14 +4154,30 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var c = out.counts;
     var parts = [];
     SEL_STATUSES.forEach(function (st) { if (c[st]) parts.push(num(c[st]) + ' ' + st.toLowerCase()); });
-    if (c.elsewhere) parts.push(num(c.elsewhere) + ' already with a status at another institution');
+    var taken = c.elsewhereAt ? elsewhereText(c.elsewhereAt) : '';
+    if (c.elsewhere && !taken) parts.push(num(c.elsewhere) + ' already with a status at another institution');
     var who = out.from === 'district' ? 'living in ' + out.institution.district :
       out.from === 'direct' ? 'applied for ' + out.institution.name + ' directly' :
       out.from === 'drawn' ? 'applied for ' + out.institution.takesFrom + ' and can be drawn' :
       out.institution.onForm && out.institution.takesFrom ? 'for ' + out.institution.name + ' (' + num(c.direct || 0) + ' applied directly, ' +
         num(c.drawn || 0) + ' drawn from ' + out.institution.takesFrom + ')' : 'applied for ' + out.institution.name;
-    $('sel-pool-summary').textContent = num(c.all) + ' applicant' + (c.all === 1 ? '' : 's') + ' ' + who +
+    var sum = $('sel-pool-summary');
+    sum.textContent = num(c.all) + ' applicant' + (c.all === 1 ? '' : 's') + ' ' + who +
       (parts.length ? ': ' + parts.join(', ') : '') + '.' + (out.total !== c.all ? ' ' + num(out.total) + ' match.' : '');
+    if (taken) {
+      // Who is already taken at another facility (for example drawn from Cofimvaba Hosp), with a link to list them.
+      var tk = document.createElement('span');
+      tk.className = 'taken';
+      tk.textContent = ' Already at another institution: ' + taken + '. ';
+      sum.appendChild(tk);
+      if ($('sel-filter').value !== 'elsewhere') {
+        var show = document.createElement('a');
+        show.href = '#';
+        show.textContent = 'Show them';
+        show.addEventListener('click', function (e) { e.preventDefault(); $('sel-filter').value = 'elsewhere'; loadPool(0); });
+        sum.appendChild(show);
+      }
+    }
     var body = $('sel-pool-body');
     body.innerHTML = '';
     if (!out.rows.length) {
@@ -4180,8 +4198,21 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     $('sel-next').disabled = lastShown >= out.total;
   }
 
+  // "3 selected and 5 shortlisted at Cofimvaba Hosp; 1 on reserve at Komani Hospitals"
+  function elsewhereText(at) {
+    var words = { Selected: 'selected', Shortlisted: 'shortlisted', Reserve: 'on reserve', 'Not suitable': 'not suitable', Withdrawn: 'withdrawn' };
+    return Object.keys(at).sort().map(function (inst) {
+      var bits = ['Selected', 'Shortlisted', 'Reserve', 'Not suitable', 'Withdrawn'].filter(function (st) { return at[inst][st]; })
+        .map(function (st) { return num(at[inst][st]) + ' ' + words[st]; });
+      var last = bits.pop();
+      return (bits.length ? bits.join(', ') + ' and ' : '') + last + ' at ' + inst;
+    }).join('; ');
+  }
+
   function poolRow(r) {
     var tr = document.createElement('tr');
+    // Shortlisted, selected or on reserve at another institution: cannot be chosen here.
+    if (r.elsewhere && SEL_ACTIVE_STATUSES[r.status]) tr.className = 'row-taken';
     addCell(tr, r.ref, r.channel === 'Captured' ? 'Paper application' : 'Online', true);
     var who = addCell(tr, r.name + ' ' + r.surname, [r.gender, r.age !== null ? r.age + ' years' : '', r.disability === 'Yes' ? 'Disability' : '']
       .filter(String).join(', '));
@@ -4226,6 +4257,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   }
 
   function docsVerified(d) { return !!d && d.id === 'Verified' && d.results === 'Verified'; }
+  var SEL_ACTIVE_STATUSES = { Shortlisted: 1, Selected: 1, Reserve: 1 };
   function isActiveHere(r) { return !r.elsewhere && (r.status === 'Shortlisted' || r.status === 'Reserve' || r.status === 'Selected'); }
 
   // Links to the uploads (online) or what was handed in (paper), and HR's check of both documents.
@@ -4372,6 +4404,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       td.appendChild(vo);
       var m0 = info();
       if (m0) td.appendChild(m0);
+      return;
+    }
+    if (r.elsewhere && SEL_ACTIVE_STATUSES[r.status]) {
+      var lockMsg = document.createElement('div');
+      lockMsg.className = 'muted';
+      lockMsg.textContent = 'Cannot be chosen here: clear the status at ' + r.elsewhere + ' first.';
+      td.appendChild(lockMsg);
       return;
     }
     var sel = document.createElement('select');

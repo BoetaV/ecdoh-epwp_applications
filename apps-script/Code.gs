@@ -2748,6 +2748,12 @@ function pool_(data, user) {
     counts.all++;
     var key = elsewhere ? 'elsewhere' : (status || 'none');
     counts[key] = (counts[key] || 0) + 1;
+    if (elsewhere) {
+      // For the summary: "3 already selected and 5 shortlisted at Cofimvaba Hosp".
+      var at = (counts.elsewhereAt = counts.elsewhereAt || {});
+      var byInst = (at[s.institutionName] = at[s.institutionName] || {});
+      byInst[status] = (byInst[status] || 0) + 1;
+    }
     place.count(row, col);
     var fac = String(row[col.NearestFacility] || '').trim() || 'Not recorded';
     var qual = String(row[col.HighestSchoolLevel] || '').trim() || 'Not recorded';
