@@ -205,7 +205,7 @@ The rules the system enforces:
 |---|---|
 | Kuyasa CHC (Chris Hani, Enoch Mgijima) | Also draws applicants from **Cofimvaba Hosp**; applicants who chose Kuyasa get preference |
 | Umlamli Hosp (Joe Gqabi, Walter Sisulu) | Also draws applicants from **Empilisweni Hospital**; applicants who chose Umlamli get preference |
-| Wilhelm Stahl (Chris Hani, Enoch Mgijima) | No other facility to draw applicants from. Head Office Committee to advise (shown as a note) |
+| Wilhelm Stahl (Chris Hani, Enoch Mgijima) | Only 1 application received. 5 of its 6 posts moved to **Head Office** (Buffalo City), which now has 10; Wilhelm Stahl keeps 1. The total stays 611 |
 
 Preference is applied by the system: in the list, direct applicants come before
 those drawn from the nearby facility (marked *Drawn to make up numbers*), and
@@ -266,7 +266,7 @@ another institution* in the Status heading). Their rows are greyed and marked
 **Corrections to the data.** Molteno Hosp (Inxuba Yethemba), Sterkstroom Hosp
 (Enoch Mgijima) and Dordrecht Hosp (Emalahleni) are in Chris Hani District; the
 facility list also had them under Joe Gqabi. Their posts (6 each) are now counted
-in Chris Hani (119 posts; Joe Gqabi 60; the total stays 611). On the first
+in Chris Hani (119 posts at the time, 114 after the Wilhelm Stahl move above; Joe Gqabi 60; the total stays 611). On the first
 request after this Apps Script version is deployed, the system moves, once:
 applicants recorded in Joe Gqabi who live in one of those three municipalities
 (or chose one of the three hospitals without a Joe Gqabi municipality) to Chris
