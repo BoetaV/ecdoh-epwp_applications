@@ -5051,7 +5051,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       ['Applications', num(out.applicationsTotal || 0), (ch.online !== undefined ? num(ch.online) + ' online, ' + num(ch.captured) + ' paper' : '')],
       ['Applicants per post', perPost(out.applicationsTotal || 0, posts), ''],
       ['On the shortlist', num(sum('shortlisted') + sum('reserve') + sum('selected')), num(sum('shortlisted')) + ' shortlisted, ' +
-        num(sum('reserve')) + ' reserve, rest selected'],
+        num(sum('reserve')) + ' reserve'],
       ['Selected', num(sum('selected')), pct(sum('selected'), posts) + ' of the posts'],
       ['Reserve', num(sum('reserve')), 'In case someone declines'],
       ['Posts still open', num(sum('open')), ''],
@@ -5159,7 +5159,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       ['Posts', num(i.posts), ''],
       ['Applications', num(i.applications), perPost(i.applications, i.posts) + ' per post'],
       ['On the shortlist', num(i.shortlisted + i.reserve + i.selected), num(i.shortlisted) + ' shortlisted, ' + num(i.reserve) +
-        ' reserve, rest selected'],
+        ' reserve'],
       ['Selected', num(i.selected), i.posts && !i.open ? 'All posts filled' : num(i.open) + ' still open'],
       ['Reserve', num(i.reserve), ''],
       ['Not suitable', num(i.notSuitable), ''],
