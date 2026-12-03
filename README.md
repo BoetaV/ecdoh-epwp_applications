@@ -534,6 +534,13 @@ reference numbers and are checked like any other application.
    twice.
 5. When done, **EPWP > Import a list > Clear the Import tab for a new list**.
 
+Every check and import rewrites the **Import Report** tab, for verification:
+a summary (rows, valid ID numbers, rejected, repeated, already correct,
+institution changed, new), the effect per institution (applicants gained, lost
+and new, with youth, women and persons with disabilities among those coming
+in), and every row changed, added, rejected or left out, with the reason. A
+check says "Check only (nothing changed yet)" at the top.
+
 Columns are recognised by their heading (Name, Surname, Identity No., Age,
 Gender, Contact No., Disability, Address, District, Municipality or Local
 Municipality, Institution, Ward, Qualification, Qualification Attached, ...);
@@ -545,8 +552,20 @@ other columns are ignored. The rules:
   age in the list agrees with the date of birth in the ID.
 - **Invalid ID numbers** (wrong length, wrong check digit or date) are
   rejected, as is anyone outside the age range 18 to 45.
-- **Duplicates** are left out: an ID number already in Applications (online or
-  captured), or repeated in the same list.
+- **Duplicates** are left out: an ID number repeated in the same list (the
+  first row counts).
+- **Already in Applications** (online or captured), matched by ID number: the
+  person is not added again. If their institution in Applications is blank or
+  different from the list, the list wins: *Check* marks the row *Change
+  institution*, and *Import* changes only the institution (nearest facility),
+  nothing else, marking the row *Institution changed*. Each change is logged in
+  the **Corrections** tab (old and new institution). The Selection screen
+  counts, targets and shortlist figures follow at once. If the list has the
+  same institution, or none, the row is a *Duplicate* and nothing changes. An
+  institution with no posts on the allocation list is not used (the row is
+  *Rejected*). Someone who already has a status (shortlisted, selected,
+  reserve) at the old institution keeps it there; the report lists them to
+  review.
 - **Gender** F/M becomes Female/Male. When the gender is blank, not
   recognised, or the list has no Gender column, it is taken from the ID number
   (digits 7 to 10: 0000-4999 is female, 5000-9999 is male) and this is noted.
