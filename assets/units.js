@@ -138,8 +138,14 @@ window.EPWP_UNITS = {
  "OR Tambo District": {
   "Ingquza Hill Local Municipality": [
    "Holy Cross Hosp",
-   "Flagstaff CHC",
-   "St Lucy's Hosp"
+   "Flagstaff CHC"
+  ],
+  "Mhlontlo Local Municipality": [
+   "St Lucy's Hosp",
+   "Makhotyana CHC",
+   "Mbekweni CHC",
+   "Qumbu CHC",
+   "N Knight Hosp"
   ],
   "King Sabata Dalindyebo Local Municipality": [
    "Baziya CHC",
@@ -149,19 +155,13 @@ window.EPWP_UNITS = {
    "Canzibe Hosp",
    "St Elizabeth Hospital"
   ],
-  "Mhlontlo Local Municipality": [
-   "Makhotyana CHC",
-   "Mbekweni CHC",
-   "Qumbu CHC"
-  ],
   "Nyandeni Local Municipality": [
    "Dr Malizo Mphehle",
    "St Barnabas Hospital",
    "Mhlakulo CHC",
    "Ngcwanguba CHC",
    "Zithulele Hospital",
-   "Isilimela Hosp",
-   "N Knight Hosp"
+   "Isilimela Hosp"
   ],
   "Port St Johns Local Municipality": [
    "Bambisana Hosp",
