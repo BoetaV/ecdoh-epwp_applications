@@ -142,8 +142,6 @@ window.EPWP_UNITS = {
   ],
   "Mhlontlo Local Municipality": [
    "St Lucy's Hosp",
-   "Makhotyana CHC",
-   "Mbekweni CHC",
    "Qumbu CHC",
    "N Knight Hosp"
   ],
@@ -153,13 +151,15 @@ window.EPWP_UNITS = {
    "Viedgesville CHC",
    "Ngangelizwe CHC",
    "Canzibe Hosp",
-   "St Elizabeth Hospital"
+   "St Elizabeth Hospital",
+   "Mbekweni CHC",
+   "Ngcwanguba CHC"
   ],
   "Nyandeni Local Municipality": [
+   "Makhotyana CHC",
    "Dr Malizo Mphehle",
    "St Barnabas Hospital",
    "Mhlakulo CHC",
-   "Ngcwanguba CHC",
    "Zithulele Hospital",
    "Isilimela Hosp"
   ],
