@@ -151,7 +151,7 @@ deployments > New version).
 ## Selection (HR)
 
 Once applications have closed, HR selects the candidates on the **Selection**
-screen (staff bar > **Selection**). There are **611 posts** at 118
+screen (staff bar > **Selection**). There are **611 posts** at 119
 institutions, from `docs/allocation per institution.csv`.
 
 **Kept apart from the master list.** Selection never changes the Applications
@@ -199,6 +199,29 @@ The rules the system enforces:
   that were not on the application form, or that had too few applicants.
 - **Download to Excel** on an institution gives its applicants with their status.
 
+**Contract of employment.** Next to every **Selected** candidate there is a
+**Contract** button. It opens the EPWP Contract of Employment in a new tab, with
+the ECDoH logo on the left and the EPWP logo on the right, ready to print or save
+as PDF (`assets/contract.js`):
+
+- Employer details: Eastern Cape Department of Health, 040 608 1111,
+  viwe.maconco@echealth.gov.za, 7th Floor, Dukumbana House, Independence Avenue,
+  Bhisho, Private Bag X0038, Bhisho, 5605.
+- Employee details from the system: name, surname, ID number, cellphone, sex,
+  disability, physical address, highest qualification, local municipality and
+  ward. Primary and other languages, other qualifications, grant and the
+  employer's contact person are left to fill in by hand.
+- Employment details: ECDoH EPWP General Worker Project, the institution as
+  place of work, General Worker, duties as per advert, R4 500 per month. The
+  start and finish dates are left blank.
+- The special conditions, the acceptance block (signatures of employer, employee
+  and two witnesses), and Appendix E (Conditions of Service) with an
+  acknowledgement for the employee to sign. Every page has the candidate's name
+  and reference, and boxes for both parties' initials.
+
+Nothing is saved when a contract is opened: the page is made in the browser. If
+the browser blocks it, allow pop-ups for the site.
+
 **Institutions with fewer applications than posts.**
 
 | Institution | Arrangement |
@@ -206,6 +229,7 @@ The rules the system enforces:
 | Kuyasa CHC (Chris Hani, Enoch Mgijima) | Also draws applicants from **Cofimvaba Hosp**; applicants who chose Kuyasa get preference |
 | Umlamli Hosp (Joe Gqabi, Walter Sisulu) | Also draws applicants from **Empilisweni Hospital**; applicants who chose Umlamli get preference |
 | Wilhelm Stahl (Chris Hani, Enoch Mgijima) | Only 1 application received. 5 of its 6 posts moved to **Head Office** (Buffalo City), which now has 10; Wilhelm Stahl keeps 1. The total stays 611 |
+| Flagstaff CHC (OR Tambo, Ingquza Hill) | 6 posts: 2 moved from **Mthatha Regional Hospital** (now 6) and 4 from **Nelson Mandela Academic Hospital** (now 6). The total stays 611 |
 
 Preference is applied by the system: in the list, direct applicants come before
 those drawn from the nearby facility (marked *Drawn to make up numbers*), and

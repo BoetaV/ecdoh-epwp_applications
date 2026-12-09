@@ -427,6 +427,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   .filters.sel-pool-filters { grid-template-columns: 2fr 1fr auto auto; }
 }
 .sel-status { min-width: 220px; }
+.sel-status .contract-btn { min-height: 34px; padding: 4px 16px; font-size: 14px; margin-bottom: 6px; }
 .sel-status select, .sel-status input { width: 100%; min-height: 36px; padding: 4px 8px; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); font-family: inherit; }
 .sel-status input { margin-top: 6px; }
 .sel-status .row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; }
@@ -1305,6 +1306,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 
 <script src="assets/config.js"></script>
 <script src="assets/units.js"></script>
+<script src="assets/contract.js"></script>
 <script>
 (function () {
   'use strict';
@@ -4385,9 +4387,26 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 
   function statusChip(st) { return chip(st || 'Not reviewed', st ? st.replace(/ /g, '-') : ''); }
 
+  // The EPWP contract of employment, filled in for a Selected candidate, ready to print.
+  function contractButton(r) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn contract-btn';
+    b.textContent = 'Contract';
+    b.title = 'Open the EPWP contract of employment for ' + r.name + ' ' + r.surname + ', filled in, to print';
+    b.setAttribute('aria-label', 'Contract of employment for ' + r.name + ' ' + r.surname);
+    b.addEventListener('click', function () {
+      if (!window.EPWPContract || !EPWPContract.open(r, selInst)) {
+        alert('The contract could not be opened. Allow pop-ups for this site and try again.');
+      }
+    });
+    return b;
+  }
+
   function fillStatus(td, r) {
     td.innerHTML = '';
     var here = r.elsewhere ? '' : r.status;
+    if (here === 'Selected') td.appendChild(contractButton(r));
     if (r.elsewhere) {
       var already = { Selected: 'Already selected at ', Reserve: 'Already on reserve at ', Shortlisted: 'Already shortlisted at ',
         'Not suitable': 'Marked not suitable at ', Withdrawn: 'Withdrawn at ' }[r.status] || r.status + ' at ';
