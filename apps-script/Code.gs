@@ -1144,7 +1144,7 @@ function selectorFigures_() {
     var key = (m ? m[2] : by).toLowerCase();
     return users[key] || (users[key] = {
       key: key, name: m ? m[1] : by, district: '',
-      actions: 0, statusChanges: 0, to: {}, cleared: 0, changedDecision: 0, docChecks: 0, reasons: 0,
+      actions: 0, statusChanges: 0, to: {}, cleared: 0, changedDecision: 0, docChecks: 0, reasons: 0, contracts: 0,
       refs: {}, insts: {}, days: {}, first: null, last: null, week: 0, hours: {},
       now: { Shortlisted: 0, Selected: 0, Reserve: 0, 'Not suitable': 0, Withdrawn: 0 }, verifiedNow: 0
     });
@@ -1170,6 +1170,8 @@ function selectorFigures_() {
     u.actions++;
     if (/^Documents:/.test(from) || /^Documents:/.test(to)) {
       u.docChecks++;
+    } else if (/^Contract:/.test(from) || /^Contract:/.test(to)) {
+      u.contracts++;
     } else if (/^Target reason/.test(from) || /^Target reason/.test(to)) {
       u.reasons++;
     } else {
@@ -1577,7 +1579,7 @@ function moveToChrisHani_(c) {
 function doGet() {
   // "uploads" and "capture" tell the website which features this version has.
   return json_({ ok: true, service: 'EPWP general worker applications', uploads: true, capture: true, accountRequests: true,
-    download: true, dashboard: true, selection: true, verification: true, documents: true });
+    download: true, dashboard: true, selection: true, verification: true, documents: true, contracts: true });
 }
 
 function doPost(e) {
@@ -1605,6 +1607,7 @@ function doPost(e) {
       case 'pool': return json_(pool_(data, sessionUser_(data.token)));
       case 'select': return json_(select_(data, sessionUser_(data.token)));
       case 'verify': return json_(verify_(data, sessionUser_(data.token)));
+      case 'contract': return json_(contract_(data, sessionUser_(data.token)));
       case 'target-reason': return json_(targetReason_(data, sessionUser_(data.token)));
       case 'document': return json_(document_(data, sessionUser_(data.token)));
       case 'selectors': return json_(selectorsReport_(data, sessionUser_(data.token)));
@@ -2401,6 +2404,8 @@ function computeStats_(data, user) {
  *     and proof of results (from the upload for online applicants, from the
  *     paper file at the HR office for paper applicants). Nobody can be
  *     Selected until both are Verified.
+ *   - "Contracts": for each Selected applicant, how far the contract of
+ *     employment has got (Contract sent, Contract signed, Appointed).
  *   - "Target Reasons": why an institution does not meet a national target,
  *     given by HR (required when a selection makes a target unreachable).
  *   - "Reserved Posts": posts not given to an institution yet, kept for
@@ -2439,6 +2444,10 @@ var DOC_SHEET = 'Document Checks';
 var DOC_HEADERS = ['Reference', 'Applicant', 'ID number', 'How applied', 'ID document', 'Proof of results', 'Note',
   'Checked by', 'Checked on'];
 var DOC_VALUES = ['Verified', 'Missing'];
+// After selection: the contract of employment, step by step, for each Selected applicant.
+var CONTRACT_SHEET = 'Contracts';
+var CONTRACT_HEADERS = ['Reference', 'Applicant', 'ID number', 'District', 'Institution', 'Stage', 'Updated by', 'Updated on'];
+var CONTRACT_STAGES = ['Contract sent', 'Contract signed', 'Appointed'];
 
 function headedSheet_(name, headers) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -2777,7 +2786,7 @@ function selectionScope_(data, user) {
 function institutions_(data, user) {
   ensureAllocationTabs_();
   var district = selectionScope_(data, user);
-  var key = 'inst3:' + dataVersion_() + ':' + ALLOCATIONS_VERSION + ':' + (user.provincial ? 'P' : 'D:' + user.districtCode) +
+  var key = 'inst4:' + dataVersion_() + ':' + ALLOCATIONS_VERSION + ':' + (user.provincial ? 'P' : 'D:' + user.districtCode) +
     ':' + (district || 'all');
   var out = cacheGet_(key);
   if (!out) {
@@ -2796,11 +2805,12 @@ function computeInstitutions_(district, user) {
   allocs.forEach(function (a) {
     if (!inScope(a.district)) return;
     stats[a.id] = { applications: 0, drawn: 0, online: 0, captured: 0, women: 0, youth: 0, disabled: 0, Shortlisted: 0, Selected: 0, Reserve: 0,
-      'Not suitable': 0, Withdrawn: 0, active: 0, verified: 0, activeOnline: 0, activeCaptured: 0,
+      'Not suitable': 0, Withdrawn: 0, active: 0, verified: 0, activeOnline: 0, activeCaptured: 0, contracts: {},
       groups: { Shortlisted: emptyGroups_(), Selected: emptyGroups_(), Reserve: emptyGroups_() } };
   });
   var sel = selections_();
   var docs = documentChecks_();
+  var contracts = contracts_();
   var reasons = targetReasons_();
   var groupsByRef = {}, paperByRef = {};
   var appGroups = emptyGroups_(), appByDistrict = {}, appChannel = { online: 0, captured: 0 };
@@ -2853,6 +2863,8 @@ function computeInstitutions_(district, user) {
     var s = sel[ref], st = stats[s.institution];
     if (!st || st[s.status] === undefined) return;
     st[s.status]++;
+    var stage = contractStage_(contracts[ref], s);
+    if (stage) st.contracts[stage] = (st.contracts[stage] || 0) + 1;
     if (SEL_ACTIVE[s.status]) {
       st.active++;
       if (paperByRef[ref]) st.activeCaptured++; else if (paperByRef[ref] === false) st.activeOnline++;
@@ -2871,7 +2883,7 @@ function computeInstitutions_(district, user) {
       women: st.women, youth: st.youth, disabled: st.disabled,
       shortlisted: st.Shortlisted, selected: st.Selected, reserve: st.Reserve, notSuitable: st['Not suitable'],
       withdrawn: st.Withdrawn, open: Math.max(0, a.posts - st.Selected), active: st.active, verified: st.verified,
-      groups: st.groups, reasons: publicReasons_(reasons[a.id])
+      groups: st.groups, reasons: publicReasons_(reasons[a.id]), contracts: st.contracts
     };
   });
   list.sort(function (x, y) { return x.district < y.district ? -1 : x.district > y.district ? 1 : x.name < y.name ? -1 : 1; });
@@ -2894,7 +2906,8 @@ function computeInstitutions_(district, user) {
         allocatedTo: r.allocatedTo, allocatedOn: r.allocatedOn };
     }),
     totalPosts: district ? null : TOTAL_POSTS,
-    statuses: SEL_STATUSES
+    statuses: SEL_STATUSES,
+    contractStages: CONTRACT_STAGES
   };
 }
 
@@ -2917,6 +2930,7 @@ function pool_(data, user) {
   var match = institutionMatcher_(allocs);
   var sel = selections_();
   var docs = documentChecks_();
+  var contracts = contracts_();
   var statusFilter = String(data.status || '');
   var docsFilter = String(data.docs || '');
   var groupFilter = { youth: 1, older: 1, women: 1, men: 1, pwd: 1 }[data.group] ? String(data.group) : '';
@@ -3032,6 +3046,10 @@ function pool_(data, user) {
       status: it.status, reason: s ? s.reason : '', statusBy: s && it.status ? s.by : '', statusOn: s && it.status ? s.on : '',
       elsewhere: it.elsewhere ? s.institutionName : '',
       drawn: !!it.drawn,
+      contract: (function () {
+        var c = contracts[it.ref], stage = it.elsewhere ? '' : contractStage_(c, s);
+        return { stage: stage, by: stage ? c.by : '', on: stage ? c.on : '' };
+      })(),
       docs: docs[it.ref] ? { id: docs[it.ref].id, results: docs[it.ref].results, note: docs[it.ref].note,
         by: docs[it.ref].by, on: docs[it.ref].on } : { id: '', results: '', note: '', by: '', on: '' }
     };
@@ -3091,11 +3109,12 @@ function selectorsReport_(data, user) {
     var m = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(by);
     var key = (m ? m[2] : by).toLowerCase();
     var p = people[key] || (people[key] = { name: m ? m[1] : by, username: m ? m[2] : '', access: '', actions: 0,
-      to: {}, docChecks: 0, reasons: 0, applicants: {}, insts: {}, first: null, last: null });
+      to: {}, docChecks: 0, reasons: 0, contracts: 0, applicants: {}, insts: {}, first: null, last: null });
     var when = h[0] instanceof Date ? h[0] : new Date(h[0]);
     var from = String(h[4] || ''), to = String(h[5] || '');
     p.actions++;
     if (/^Documents:/.test(from) || /^Documents:/.test(to)) p.docChecks++;
+    else if (/^Contract:/.test(from) || /^Contract:/.test(to)) p.contracts++;
     else if (/^Target reason/.test(from) || /^Target reason/.test(to)) p.reasons++;
     else p.to[to] = (p.to[to] || 0) + 1;
     if (h[1]) p.applicants[String(h[1])] = 1;
@@ -3119,7 +3138,7 @@ function selectorsReport_(data, user) {
       name: p.name, username: p.username, access: p.access, actions: p.actions, applicants: Object.keys(p.applicants).length,
       shortlisted: p.to.Shortlisted || 0, selected: p.to.Selected || 0, reserve: p.to.Reserve || 0,
       notSuitable: p.to['Not suitable'] || 0, withdrawn: p.to.Withdrawn || 0, cleared: p.to['Not reviewed'] || 0,
-      docChecks: p.docChecks, reasons: p.reasons, first: fmt(p.first), last: fmt(p.last),
+      docChecks: p.docChecks, reasons: p.reasons, contracts: p.contracts, first: fmt(p.first), last: fmt(p.last),
       institutions: Object.keys(p.insts).sort().map(function (nm) { return [nm, p.insts[nm]]; })
     };
   }).sort(function (a, b) { return b.actions - a.actions || (a.name < b.name ? -1 : 1); });
@@ -3169,6 +3188,11 @@ function select_(data, user) {
     if (status && current && SEL_ACTIVE[was] && current.institution !== inst.id) {
       return bad('This applicant is already ' + { Shortlisted: 'shortlisted', Selected: 'selected', Reserve: 'on reserve' }[was] +
         ' at ' + current.institutionName + '. Clear that status there first.');
+    }
+    var stageNow = contractStage_(contracts_()[ref], current);
+    if (stageNow && status !== 'Selected') {
+      return bad('This applicant\'s contract stage is "' + stageNow + '". Set the contract stage back to "Not sent" first ' +
+        '(both changes are kept in the Selection History).');
     }
     if (status === 'Selected' && !docsVerified_(documentChecks_()[ref])) {
       return bad('Verify both the ID document and the proof of results before selecting this applicant.');
@@ -3265,6 +3289,82 @@ function select_(data, user) {
     bumpData_();
     return { ok: true, status: status, reason: reason, statusBy: by, targetReasons: targetNotes,
       statusOn: Utilities.formatDate(now, TIME_ZONE, 'yyyy-MM-dd HH:mm') };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** The contract stage of each Selected applicant, by reference number. */
+function contracts_() {
+  var sheet = headedSheet_(CONTRACT_SHEET, CONTRACT_HEADERS);
+  var last = sheet.getLastRow();
+  var rows = last < 2 ? [] : sheet.getRange(2, 1, last - 1, CONTRACT_HEADERS.length).getValues();
+  var map = {};
+  rows.forEach(function (r, i) {
+    var ref = String(r[0]).trim();
+    if (!ref) return;
+    var on = r[7];
+    map[ref] = {
+      row: i + 2, institution: districtCode_(r[3]) + '|' + String(r[4]), stage: String(r[5] || '').trim(),
+      by: String(r[6] || ''), on: on instanceof Date ? Utilities.formatDate(on, TIME_ZONE, 'yyyy-MM-dd HH:mm') : String(on || '')
+    };
+  });
+  return map;
+}
+
+/** The contract stage of an applicant, only while they are Selected at that institution. */
+function contractStage_(c, s) {
+  return c && c.stage && s && s.status === 'Selected' && s.institution === c.institution ? c.stage : '';
+}
+
+/**
+ * HR records how far the contract of a Selected applicant has got: Contract
+ * sent, Contract signed, Appointed, or not sent (''). Logged in Selection History.
+ */
+function contract_(data, user) {
+  var bad = function (message) { return { ok: false, error: 'invalid', message: message }; };
+  if (!user.canSelect) {
+    return { ok: false, error: 'forbidden', message: 'You can look at the selection lists, but not change them. Ask the administrator for selection access.' };
+  }
+  var stage = String(data.stage || '');
+  if (stage && CONTRACT_STAGES.indexOf(stage) === -1) return bad('Choose a contract stage from the list.');
+  var ref = String(data.ref || '').trim();
+
+  ensureAllocationTabs_();
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(25000); } catch (err) {
+    return { ok: false, error: 'busy', message: 'The system is busy. Please try again in a minute.' };
+  }
+  try {
+    var inst = null;
+    allocations_().forEach(function (a) { if (a.id === String(data.institution || '')) inst = a; });
+    if (!inst || !canSee_(user, inst.district)) return bad('That institution was not found. Refresh the page and try again.');
+    var s = selections_()[ref];
+    if (!s || s.status !== 'Selected' || s.institution !== inst.id) {
+      return bad('Only an applicant who is Selected at ' + inst.name + ' can get a contract stage here.');
+    }
+    var all = contracts_();
+    var current = all[ref] || null;
+    var was = contractStage_(current, s);
+    if (was === stage) return { ok: true, unchanged: true, stage: stage };
+
+    var now = new Date();
+    var by = user.name + ' (' + user.username + ')';
+    var sel = selectionsSheet_().getRange(s.row, 1, 1, 3).getValues()[0];
+    var sheet = headedSheet_(CONTRACT_SHEET, CONTRACT_HEADERS);
+    var target = current ? current.row : sheet.getLastRow() + 1;
+    sheet.getRange(target, 1, 1, CONTRACT_HEADERS.length - 1).setNumberFormat('@');
+    sheet.getRange(target, CONTRACT_HEADERS.length).setNumberFormat('yyyy-mm-dd hh:mm');
+    sheet.getRange(target, 1, 1, CONTRACT_HEADERS.length).setValues([[ref, safeCell_(sel[1]), String(sel[2]).replace(/^'/, ''),
+      displayDistrict_(inst.district), safeCell_(inst.name), stage, safeCell_(by), now]]);
+    var log = headedSheet_(SEL_LOG_SHEET, SEL_LOG_HEADERS);
+    var logRow = log.getLastRow() + 1;
+    log.getRange(logRow, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+    log.getRange(logRow, 1, 1, SEL_LOG_HEADERS.length).setValues([[now, ref, safeCell_(sel[1]), safeCell_(inst.name),
+      'Contract: ' + (was || 'not sent'), 'Contract: ' + (stage || 'not sent'), '', safeCell_(by)]]);
+    SpreadsheetApp.flush();
+    bumpData_();
+    return { ok: true, stage: stage, by: by, on: Utilities.formatDate(now, TIME_ZONE, 'yyyy-MM-dd HH:mm') };
   } finally {
     lock.releaseLock();
   }

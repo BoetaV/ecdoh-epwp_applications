@@ -222,6 +222,19 @@ as PDF (`assets/contract.js`):
 Nothing is saved when a contract is opened: the page is made in the browser. If
 the browser blocks it, allow pop-ups for the site.
 
+**Contract stage.** Under the Contract button of every Selected candidate, HR
+records how far the contract has got: *Not sent*, *1. Contract sent*,
+*2. Contract signed* or *3. Appointed* (users with selection access only; others
+see the stage). It is kept in the **Contracts** tab, and every change is in the
+Selection History. Three cards above the list (for the institution, and for the
+whole district or province on the overview) count the contracts at each level:
+*Contract sent* counts everyone who got a contract (also those who have since
+signed or been appointed), out of the number selected; *Contract signed* counts
+those who signed (also those appointed); *Appointed* those appointed. The note
+under each card says how many are waiting at the stage before it. Someone with a
+contract stage cannot be taken off Selected until the stage is set back to
+*Not sent*. The Excel download of an institution has the contract stage too.
+
 **Institutions with fewer applications than posts.**
 
 | Institution | Arrangement |

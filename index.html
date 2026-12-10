@@ -290,6 +290,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 /* Staff dashboard */
 .dash-filters { grid-template-columns: 1fr; }
 .kpis { margin-top: 16px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.kpis .contract-kpis { grid-column: 1 / -1; margin-top: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 640px) { .kpis .contract-kpis { grid-template-columns: 1fr; } }
 .kpi { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
 .kpi small { display: block; color: var(--muted); font-weight: 700; font-size: 13px; }
 .kpi strong { display: block; margin-top: 4px; font-size: 32px; line-height: 1.1; font-weight: 900; color: var(--green-900); font-variant-numeric: tabular-nums; }
@@ -428,6 +430,11 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 }
 .sel-status { min-width: 220px; }
 .sel-status .contract-btn { min-height: 34px; padding: 4px 16px; font-size: 14px; margin-bottom: 6px; }
+.sel-status .cstage { margin: 0 0 10px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
+.sel-status .cstage label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+.sel-status .cstage select.is-Contract-sent { background: var(--yellow-100); font-weight: 700; }
+.sel-status .cstage select.is-Contract-signed { background: var(--green-100); font-weight: 700; }
+.sel-status .cstage select.is-Appointed { background: var(--green-700); color: var(--white); font-weight: 700; }
 .sel-status select, .sel-status input { width: 100%; min-height: 36px; padding: 4px 8px; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); font-family: inherit; }
 .sel-status input { margin-top: 6px; }
 .sel-status .row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; }
@@ -3219,6 +3226,33 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     return span;
   }
 
+  // The contract of employment, after selection. A stage includes the stages after it:
+  // someone who signed was also sent a contract.
+  var CONTRACT_STAGES = ['Contract sent', 'Contract signed', 'Appointed'];
+  function contractCounts(list) {
+    var at = {};
+    CONTRACT_STAGES.forEach(function (st) { at[st] = 0; });
+    list.forEach(function (i) { CONTRACT_STAGES.forEach(function (st) { at[st] += (i.contracts && i.contracts[st]) || 0; }); });
+    var reached = {}, run = 0;
+    for (var k = CONTRACT_STAGES.length - 1; k >= 0; k--) { run += at[CONTRACT_STAGES[k]]; reached[CONTRACT_STAGES[k]] = run; }
+    return { at: at, reached: reached };
+  }
+  function contractKpis(kp, list, selected) {
+    if (!list.length) return;   // backend without contract stages yet
+    var c = contractCounts(list);
+    var row = document.createElement('div');
+    row.className = 'kpis contract-kpis';
+    row.setAttribute('aria-label', 'Contracts of the selected candidates');
+    kp.appendChild(row);
+    kp = row;
+    kp.appendChild(kpi('1. Contract sent', num(c.reached['Contract sent']) + ' of ' + num(selected),
+      num(Math.max(0, selected - c.reached['Contract sent'])) + ' selected still to be sent a contract'));
+    kp.appendChild(kpi('2. Contract signed', num(c.reached['Contract signed']),
+      num(c.at['Contract sent']) + ' sent and waiting for signature'));
+    kp.appendChild(kpi('3. Appointed', num(c.reached.Appointed),
+      num(c.at['Contract signed']) + ' signed and waiting for appointment'));
+  }
+
   function renderSel() {
     var out = selData;
     if (!out) return;
@@ -3247,6 +3281,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       'At least ' + num(sp.sl.youth) + ' youth, ' + num(sp.sl.women) + ' women, ' + num(sp.sl.pwd) + ' with a disability'));
     kp.appendChild(kpi('Selected', num(selected), pct(selected, posts) + ' of the posts'));
     kp.appendChild(kpi('Still open', num(sum(out.institutions, 'open')), num(sum(out.institutions, 'reserve')) + ' on reserve'));
+    contractKpis(kp, out.institutions.filter(function (i) { return i.contracts; }), selected);
     $('sel-status').textContent = find ? list.length + ' of ' + out.institutions.length + ' institutions match "' + $('sel-find').value.trim() + '".' : '';
     renderScopeTargets(out, posts + kept);
 
@@ -4043,6 +4078,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       kp.appendChild(kpi('Documents verified', num(i.verified) + ' of ' + num(i.active),
         'Shortlisted, reserve and selected with both documents verified'));
     }
+    contractKpis(kp, i.contracts ? [i] : [], i.selected);
     var warn = $('sel-inst-warn');
     var shared = i.sharesWith && i.sharesWith.length ? i.sharesWith.join(', ') : '';
     var msg = '';
@@ -4403,10 +4439,97 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     return b;
   }
 
+  // How far the contract of a Selected candidate has got: Not sent, Contract sent, Contract signed, Appointed.
+  function contractStage(r) {
+    var box = document.createElement('div');
+    box.className = 'cstage';
+    var here = r.contract.stage || '';
+    var who = function () {
+      if (!here || !r.contract.by) return null;
+      var m = document.createElement('div');
+      m.className = 'muted';
+      m.textContent = 'By ' + r.contract.by.replace(/ \(.*\)$/, '') + ', ' + r.contract.on;
+      return m;
+    };
+    var label = document.createElement('label');
+    label.textContent = 'Contract stage';
+    box.appendChild(label);
+    if (!selCanChange) {
+      box.appendChild(chip(here || 'Not sent', here ? here.replace(/ /g, '-') : ''));
+      var m0 = who();
+      if (m0) box.appendChild(m0);
+      return box;
+    }
+    var sel = document.createElement('select');
+    sel.id = 'cstage-' + r.ref;
+    label.htmlFor = sel.id;
+    sel.setAttribute('aria-label', 'Contract stage of ' + r.name + ' ' + r.surname);
+    sel.add(new Option('Not sent', ''));
+    CONTRACT_STAGES.forEach(function (st, k) { sel.add(new Option((k + 1) + '. ' + st, st)); });
+    sel.value = here;
+    sel.className = here ? 'is-' + here.replace(/ /g, '-') : '';
+    var row = document.createElement('div');
+    row.className = 'row';
+    var save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'btn green';
+    save.textContent = 'Save';
+    var msg = document.createElement('span');
+    row.appendChild(save);
+    row.appendChild(msg);
+    row.hidden = true;
+    sel.addEventListener('change', function () { row.hidden = sel.value === here; msg.textContent = ''; msg.className = ''; });
+    save.addEventListener('click', function () {
+      var s = session();
+      if (!s) return sessionEnded();
+      var stage = sel.value;
+      save.disabled = true;
+      save.textContent = 'Saving...';
+      post({ action: 'contract', token: s.token, institution: selInst.id, ref: r.ref, stage: stage })
+        .then(function (out) {
+          if (out && out.error === 'auth') return sessionEnded();
+          if (!out || !out.ok) {
+            save.disabled = false;
+            save.textContent = 'Save';
+            msg.className = 'err';
+            msg.textContent = (out && out.message) || 'Not saved. Try again.';
+            return;
+          }
+          var cs = selInst.contracts;
+          if (here && cs[here]) cs[here]--;
+          if (stage) cs[stage] = (cs[stage] || 0) + 1;
+          selChanged = true;
+          r.contract = { stage: stage, by: stage ? out.by || '' : '', on: stage ? out.on || '' : '' };
+          renderInstHead();
+          var fresh = contractStage(r);
+          box.replaceWith(fresh);
+          var ok = document.createElement('div');
+          ok.className = 'ok';
+          ok.setAttribute('role', 'status');
+          ok.textContent = 'Saved';
+          fresh.appendChild(ok);
+          setTimeout(function () { ok.remove(); }, 2500);
+        }).catch(function () {
+          save.disabled = false;
+          save.textContent = 'Save';
+          msg.className = 'err';
+          msg.textContent = 'Not saved. Check your internet connection and try again.';
+        });
+    });
+    box.appendChild(sel);
+    var m = who();
+    if (m) box.appendChild(m);
+    box.appendChild(row);
+    return box;
+  }
+
   function fillStatus(td, r) {
     td.innerHTML = '';
     var here = r.elsewhere ? '' : r.status;
-    if (here === 'Selected') td.appendChild(contractButton(r));
+    if (here === 'Selected') {
+      td.appendChild(contractButton(r));
+      if (r.contract && selInst.contracts) td.appendChild(contractStage(r));
+    }
     if (r.elsewhere) {
       var already = { Selected: 'Already selected at ', Reserve: 'Already on reserve at ', Shortlisted: 'Already shortlisted at ',
         'Not suitable': 'Marked not suitable at ', Withdrawn: 'Withdrawn at ' }[r.status] || r.status + ' at ';
@@ -4614,7 +4737,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             (r.docs && r.docs.id) || 'Not checked', (r.docs && r.docs.results) || 'Not checked', (r.docs && r.docs.note) || '',
             (r.docs && r.docs.by) || '', (r.docs && r.docs.on) || '', r.receivedAt || '', r.dateReceived || '',
             r.groups && r.groups.youth ? 'Yes' : 'No', r.groups && r.groups.women ? 'Yes' : 'No', r.groups && r.groups.pwd ? 'Yes' : 'No',
-            r.drawn ? 'Drawn from ' + r.facility : 'Applied directly', r.alt || ''];
+            r.drawn ? 'Drawn from ' + r.facility : 'Applied directly', r.alt || '',
+            here === 'Selected' ? (r.contract && r.contract.stage) || 'Not sent' : '', (r.contract && r.contract.by) || '', (r.contract && r.contract.on) || ''];
         });
         downloadBlob(buildXlsx({
           sheet: 'Applicants', title: 'EPWP selection - ' + out.institution.name, scope: out.institution.district,
@@ -4623,7 +4747,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             'Applied for', 'Qualification', 'Advertised qualification', 'How applied', 'Paper documents', 'ID document', 'Proof of results',
             'ID document check', 'Proof of results check', 'Check note', 'Checked by', 'Checked on', 'Paper form handed in at',
             'Paper form received on', 'Youth (18 to 35)', 'Woman', 'Person with a disability', 'Applied directly or drawn',
-            'Alternative number'],
+            'Alternative number', 'Contract stage', 'Contract stage set by', 'Contract stage date'],
           links: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1],
           numeric: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
           rows: rows,
