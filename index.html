@@ -5076,19 +5076,23 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         'Institutions that had already finished their 1:3 shortlist by then (audit report of ' + RATIO_CHANGED + ' at 14:44) stayed at 1:3.',
       'Where an institution with too few applicants draws applicants from a nearby facility, those who chose the institution itself had preference: someone drawn from the nearby facility could only be shortlisted, put on reserve or selected once every direct applicant had a status.',
       '"Not suitable" and "Withdrawn" required a reason. A selection that made the youth or women target unreachable required a reason for the target not being met.',
-      'Every change (status, document check, target reason) is kept with who made it and when, in the Selections, Document Checks, Target Reasons and Selection History tabs of the Google Sheet. The Applications master list is never changed by selection.'
+      'Only a candidate Selected at the institution could get a contract stage (Contract sent, Contract signed, Appointed), and a candidate with a contract stage could not be moved off Selected before the stage was set back to Not sent.',
+      'Every change (status, document check, target reason, contract stage) is kept with who made it and when, in the Selections, Document Checks, Target Reasons, Contracts and Selection History tabs of the Google Sheet. The Applications master list is never changed by selection.'
   ];
   // Everyone who worked on the selection, what they did and where (from the Selection History).
   function peopleSection(r, heading, people, single) {
     if (!people) return;
-    r.heading(heading, 'Everyone who changed a status or checked documents' + (single ? ' at this institution' : '') +
+    var withC = people.some(function (p) { return p.contracts !== undefined; });
+    r.heading(heading, 'Everyone who changed a status, checked documents' + (withC ? ' or recorded a contract stage' : '') +
+      (single ? ' at this institution' : '') +
       ', from the Selection History. Status changes count each time a status was set (Sh shortlisted, Se selected, Re reserve, ' +
-      'NS not suitable, Wd withdrawn).');
-    r.table([['Name', 18], ['Username', 12], ['Access', 13], ['Applic.', 7, 'right'], ['Sh', 5, 'right'], ['Se', 5, 'right'],
-      ['Re', 5, 'right'], ['NS', 5, 'right'], ['Wd', 5, 'right'], ['Docs', 6, 'right'], ['First action', 14.5], ['Last action', 14.5]],
+      'NS not suitable, Wd withdrawn).' + (withC ? ' Contr.: contract stages recorded.' : ''));
+    r.table([['Name', withC ? 17 : 18], ['Username', 12], ['Access', withC ? 10 : 13], ['Applic.', 7, 'right'], ['Sh', 5, 'right'], ['Se', 5, 'right'],
+      ['Re', 5, 'right'], ['NS', 5, 'right'], ['Wd', 5, 'right'], ['Docs', 6, 'right']].concat(withC ? [['Contr.', 8, 'right']] : [])
+      .concat([['First action', withC ? 13.5 : 14.5], ['Last action', withC ? 13.5 : 14.5]]),
       people.map(function (p) {
         return [p.name, p.username, (p.access || '').replace(/ \(all districts\)/, ''), num(p.applicants), num(p.shortlisted), num(p.selected),
-          num(p.reserve), num(p.notSuitable), num(p.withdrawn), num(p.docChecks), p.first, p.last];
+          num(p.reserve), num(p.notSuitable), num(p.withdrawn), num(p.docChecks)].concat(withC ? [num(p.contracts || 0)] : []).concat([p.first, p.last]);
       }));
     if (!single && people.length) {
       r.para('Institutions each person worked on (number of actions):', 9.5, r.C.dark, true);
@@ -5183,6 +5187,25 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     return rows;
   }
 
+  // Contracts of the selected candidates (counts are cumulative: "sent" includes those signed or appointed).
+  function contractAuditKpis(r, list, selected) {
+    if (!list.length) return;   // backend without contract stages yet
+    var c = contractCounts(list);
+    r.kpis([
+      ['1. Contract sent', num(c.reached['Contract sent']) + ' of ' + num(selected), 'Of the selected candidates'],
+      ['2. Contract signed', num(c.reached['Contract signed']), num(c.at['Contract sent']) + ' sent, waiting for signature'],
+      ['3. Appointed', num(c.reached.Appointed), num(c.at['Contract signed']) + ' signed, waiting for appointment'],
+      ['Still to be sent', num(Math.max(0, selected - c.reached['Contract sent'])), 'Selected without a contract yet']
+    ]);
+  }
+  function contractAuditRow(label, list, selected) {
+    var c = contractCounts(list);
+    return [label, num(selected), num(c.reached['Contract sent']), num(c.reached['Contract signed']), num(c.reached.Appointed),
+      num(Math.max(0, selected - c.reached['Contract sent']))];
+  }
+  var CONTRACT_AUDIT_NOTE = 'Counts are cumulative: Contract sent includes those who have since signed or been appointed, and Contract signed ' +
+    'includes those appointed. A contract stage only counts while the candidate is Selected at that institution.';
+
   function buildScopeAudit(out, logo, who, people) {
     var t = targetsOf(out);
     var insts = out.institutions;
@@ -5207,6 +5230,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       ['Posts still open', num(sum('open')), ''],
       ['Documents verified', num(sum('verified')) + ' of ' + num(sum('active')), 'Of everyone shortlisted or chosen']
     ]);
+    var withContracts = insts.filter(function (i) { return i.contracts; });
+    var cAll = contractCounts(withContracts);
+    contractAuditKpis(r, withContracts, sum('selected'));
     r.table([['Stage', 40], ['Number', 15, 'right'], ['Notes', 45]], [
       ['Applications received', num(out.applicationsTotal || 0), ch.online !== undefined ? num(ch.online) + ' online, ' + num(ch.captured) + ' paper (captured or imported)' : ''],
       ['On the shortlist', num(sum('shortlisted') + sum('reserve') + sum('selected')), 'Everyone shortlisted, on reserve or selected (as on the system)'],
@@ -5216,7 +5242,11 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       ['Not suitable', num(sum('notSuitable')), 'Reason recorded for each'],
       ['Withdrawn', num(sum('withdrawn')), 'Reason recorded for each'],
       ['Posts still open', num(sum('open')), 'Of ' + num(posts) + ' posts']
-    ]);
+    ].concat(withContracts.length ? [
+      ['Contract sent', num(cAll.reached['Contract sent']), 'Of the ' + num(sum('selected')) + ' selected (includes signed and appointed)'],
+      ['Contract signed', num(cAll.reached['Contract signed']), 'Includes those appointed'],
+      ['Appointed', num(cAll.reached.Appointed), '']
+    ] : []));
 
     r.heading('2. EPWP national targets', 'Targets: ' + t.youth + '% youth (18 to 35), ' + t.women + '% women, ' + t.pwd +
       '% persons with disabilities. Shares of the applications, the shortlist and the selected.');
@@ -5286,6 +5316,25 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       });
     r.para('* A reason has been given for a target not met (see the next section). Institutions that were not on the application form take applications from a nearby facility; shared applicants can only be active at one institution.', 8, r.C.muted);
 
+    if (withContracts.length) {
+      var cCols = [['', 34], ['Selected', 11, 'right'], ['Contract sent', 14, 'right'], ['Contract signed', 14, 'right'], ['Appointed', 13, 'right'],
+        ['Still to send', 14, 'right']];
+      r.heading(sec++ + '. Contracts of the selected candidates', CONTRACT_AUDIT_NOTE);
+      if (names.length > 1) {
+        var cdCols = cCols.slice();
+        cdCols[0] = ['District', 34];
+        r.table(cdCols, names.map(function (nm) {
+          var di = withContracts.filter(function (i) { return i.district === nm; });
+          return contractAuditRow(nm, di, di.reduce(function (t, i) { return t + i.selected; }, 0));
+        }));
+      }
+      var ciCols = cCols.slice();
+      ciCols[0] = ['Institution (with someone selected)', 34];
+      r.table(ciCols, withContracts.filter(function (i) { return i.selected; }).map(function (i) {
+        return contractAuditRow(i.name + (names.length > 1 ? ' (' + i.district.replace(/ District$| Metro$/, '') + ')' : ''), [i], i.selected);
+      }));
+    }
+
     var reasons = reasonRows(insts);
     r.heading(sec++ + '. Reasons targets were not met');
     r.table([['District', 13], ['Institution', 17], ['Target', 12], ['Reason', 32], ['Given by', 12], ['On', 14]], reasons);
@@ -5316,6 +5365,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       ['Withdrawn', num(i.withdrawn), ''],
       ['Documents verified', (i.verified || 0) + ' of ' + (i.active || 0), 'Of everyone shortlisted or chosen']
     ]);
+    contractAuditKpis(r, i.contracts ? [i] : [], i.selected);
     r.heading('2. EPWP national targets', 'Targets: ' + t.youth + '% youth (18 to 35), ' + t.women + '% women, ' + t.pwd +
       '% persons with disabilities, each rounded up to whole people for the posts here.');
     var crit = instCriteria(i, haveFromRows(decided));
@@ -5330,16 +5380,26 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var n = reasons.length ? 5 : 4;
     var order = { Selected: 0, Reserve: 1, Shortlisted: 2, 'Not suitable': 3, Withdrawn: 4 };
     decided.sort(function (a, b) { return order[a.status] - order[b.status] || (a.ref < b.ref ? -1 : 1); });
-    r.heading(n + '. Decisions', 'Everyone with a status at this institution. Docs: ID document / proof of results.');
-    r.table([['Reference', 25], ['Applicant', 15], ['Gender, age', 10], ['Groups', 6], ['How', 7], ['Docs', 7], ['Status', 11], ['Reason', 19]],
+    var hasContracts = decided.some(function (x) { return x.contract; });
+    r.heading(n + '. Decisions', 'Everyone with a status at this institution. Docs: ID document / proof of results.' +
+      (hasContracts ? ' Contract: the contract stage of each selected candidate.' : ''));
+    r.table([['Reference', 22], ['Applicant', 14], ['Gender, age', 9], ['Groups', 6], ['How', 6], ['Docs', 6], ['Status', 10]]
+      .concat(hasContracts ? [['Contract', 11]] : []).concat([['Reason', hasContracts ? 16 : 27]]),
       decided.map(function (x) {
         var grp = x.groups ? [x.groups.youth ? 'Y' : '', x.groups.women ? 'W' : '', x.groups.pwd ? 'D' : ''].filter(String).join(' ') : '';
         var d = x.docs || {};
+        var stage = x.contract && x.contract.stage;
         return [x.ref, x.name + ' ' + x.surname, (x.gender || '').charAt(0) + (x.age !== null ? ', ' + x.age : ''), grp,
-          x.channel === 'Captured' ? 'Paper' : 'Online', (d.id || '-').charAt(0) + ' / ' + (d.results || '-').charAt(0), x.status,
-          x.reason || ''];
-      }), function (ri, ci, v) { return ci === 6 && v === 'Selected' ? '#0a6b3d' : null; });
-    r.para('Docs: V verified, M missing, - not checked. Groups: Y youth, W woman, D person with a disability. The full history of each decision (who and when) is in the Selection History tab.', 8, r.C.muted);
+          x.channel === 'Captured' ? 'Paper' : 'Online', (d.id || '-').charAt(0) + ' / ' + (d.results || '-').charAt(0), x.status]
+          .concat(hasContracts ? [x.status === 'Selected' ? ({ 'Contract sent': 'Sent', 'Contract signed': 'Signed', Appointed: 'Appointed' }[stage] || 'Not sent') : ''] : [])
+          .concat([x.reason || '']);
+      }), function (ri, ci, v) {
+        if (ci === 6 && v === 'Selected') return '#0a6b3d';
+        if (hasContracts && ci === 7) return v === 'Appointed' ? '#0a6b3d' : v === 'Not sent' ? '#b26a00' : null;
+        return null;
+      });
+    r.para('Docs: V verified, M missing, - not checked. Groups: Y youth, W woman, D person with a disability.' +
+      (hasContracts ? ' Contract: Sent, Signed, Appointed or Not sent.' : '') + ' The full history of each decision (who and when) is in the Selection History tab.', 8, r.C.muted);
     peopleSection(r, (n + 1) + '. People who worked on the selection', people, true);
 
     controlsSection(r);
