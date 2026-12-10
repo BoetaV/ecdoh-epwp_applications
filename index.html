@@ -3977,7 +3977,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     a.download = name;
     document.body.appendChild(a);
     a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    // Keep the link for a minute: if Chrome is still busy (a virus scan, a big file) when the link is
+    // withdrawn, it saves the file under a random code name without ".pdf" or ".xlsx".
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
   }
   function fileSafe(s) { return String(s).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, ''); }
 
