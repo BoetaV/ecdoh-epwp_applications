@@ -5,6 +5,7 @@
  * filled in with the employer details below and the candidate's details from
  * the system, ready to print or save as PDF. The text follows the EPWP
  * Contract of Employment and its Appendix E (Conditions of Service).
+ * EPWPContract.draw() draws the same contract into a PDF, for the bulk download.
  * Nothing is saved: the page is made in the browser from what is on screen.
  */
 (function () {
@@ -22,6 +23,23 @@
     duties: 'As per advert',
     wage: 'R4 500 per month'
   };
+
+  // Page 1, shared by the page on screen (build) and the PDF (draw).
+  var INTRO = 'This contract must be read in conjunction with the standard terms and conditions of employment on EPWP attached herein.';
+  var SPECIAL = {
+    text: 'You must be aware that this employment contract is a limited term contract and not a permanent job. ' +
+      'This employment contract may be terminated for any one of the following reasons:',
+    points: ['The contractor does not get additional contracts from the EPWP.',
+      'Funding for the programme in your area comes to an end.',
+      'Underperformance: first offence – final written warning. Second offence – dismissal.',
+      'You have worked a maximum of 24 months within a 60 month cycle.']
+  };
+  var PAYMENT = ['You will be paid a fixed amount stipulated above for completing a fixed amount of work.',
+    'The amount of work required for the agreed rate of pay will vary from task to task. You will be informed at the beginning of each task or group of tasks how much work you are expected to complete per day.',
+    'You will only be paid for work completed.',
+    'Payment during classroom training shall be R ________ /day'];
+  var PPE = ['Personal Protective Clothing', ' will be supplied to the employee by the employer depending on the work to be performed, ' +
+    'and will remain the property of the employee provided that the employee has worked for at least 3 months.'];
 
   // Appendix E - Conditions of Service: [heading, [clauses]]. A clause is
   // [number, text] or [number, text, [sub-items]]; sub-items are [label, text].
@@ -205,6 +223,8 @@
   function box(on) { return '<span class="cb">' + (on ? '&#10003;' : '') + '</span>'; }
   function val(v) { return v ? esc(v) : '<span class="blank"></span>'; }
 
+  function points(list) { return '<ol type="a">' + list.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>'; }
+
   function conditionsHtml() {
     return CONDITIONS.map(function (sec) {
       return '<section class="cl"><h3>' + esc(sec[0]) + '</h3>' + sec[1].map(function (c) {
@@ -234,7 +254,7 @@
       '<main class="page first"><table class="frame">' + foot + '<tbody><tr><td>' +
       '<header class="logos"><img src="' + url('assets/ecdoh-logo.png') + '" alt="Province of the Eastern Cape, Health" class="ecdoh">' +
       '<img src="' + url('assets/epwp-logo.png') + '" alt="Expanded Public Works Programme" class="epwp"></header>' +
-      '<p class="intro">This contract must be read in conjunction with the standard terms and conditions of employment on EPWP attached herein.</p>' +
+      '<p class="intro">' + esc(INTRO) + '</p>' +
       '<h1>EPWP CONTRACT OF EMPLOYMENT <span>between</span></h1>' +
 
       '<h2>Employer Details</h2>' +
@@ -269,19 +289,9 @@
       '</table>' +
 
       '<h2>Special Conditions</h2>' +
-      '<table class="grid special"><tr><td>You must be aware that this employment contract is a limited term contract and not a permanent job. ' +
-      'This employment contract may be terminated for any one of the following reasons:<ol type="a">' +
-      '<li>The contractor does not get additional contracts from the EPWP.</li>' +
-      '<li>Funding for the programme in your area comes to an end.</li>' +
-      '<li>Underperformance: first offence – final written warning. Second offence – dismissal.</li>' +
-      '<li>You have worked a maximum of 24 months within a 60 month cycle.</li></ol></td>' +
-      '<td><strong>Payment</strong><ol type="a">' +
-      '<li>You will be paid a fixed amount stipulated above for completing a fixed amount of work.</li>' +
-      '<li>The amount of work required for the agreed rate of pay will vary from task to task. You will be informed at the beginning of each task or group of tasks how much work you are expected to complete per day.</li>' +
-      '<li>You will only be paid for work completed.</li>' +
-      '<li>Payment during classroom training shall be R ________ /day</li></ol></td></tr>' +
-      '<tr><td colspan="2"><strong>Personal Protective Clothing</strong> will be supplied to the employee by the employer depending on the work to be performed, ' +
-      'and will remain the property of the employee provided that the employee has worked for at least 3 months.</td></tr></table>' +
+      '<table class="grid special"><tr><td>' + esc(SPECIAL.text) + points(SPECIAL.points) + '</td>' +
+      '<td><strong>Payment</strong>' + points(PAYMENT) + '</td></tr>' +
+      '<tr><td colspan="2"><strong>' + esc(PPE[0]) + '</strong>' + esc(PPE[1]) + '</td></tr></table>' +
 
       '<h2>Acceptance</h2>' +
       '<table class="grid sign"><tr><th>Employer Name</th><th>Employer Signature</th><th>Employee Name</th><th>Employee Signature</th></tr>' +
@@ -342,6 +352,216 @@
     '}'
 ].join('\n');
 
+  /**
+   * The same contract drawn into a PDF, for the bulk download. doc is the PDF
+   * writer of the website (index.html); widthOf(text, size, bold) measures text.
+   * Pictures: Im1 is the department logo, Im2 the EPWP logo ({ w, h }).
+   */
+  function draw(doc, widthOf, logos, c, inst) {
+    var L = 30, R = doc.width - 28, TOP = 24, FOOT = doc.height - 50, INK = '#111111';   // FOOT: the initials boxes start below it
+    var fullName = ((c.name || '') + ' ' + (c.surname || '')).trim();
+    var place = inst ? inst.name + (inst.district ? ', ' + inst.district : '') : '';
+    var y = TOP;
+
+    function wrap(text, size, bold, max) {
+      var lines = [];
+      doc.safe(text).split('\n').forEach(function (par) {
+        var line = '';
+        par.split(' ').forEach(function (w) {
+          while (widthOf(w, size, bold) > max) {   // a word longer than the line, such as an address without spaces
+            if (line) { lines.push(line); line = ''; }
+            var n = w.length - 1;
+            while (n > 1 && widthOf(w.slice(0, n), size, bold) > max) n--;
+            lines.push(w.slice(0, n));
+            w = w.slice(n);
+          }
+          var next = line ? line + ' ' + w : w;
+          if (widthOf(next, size, bold) > max) { lines.push(line); line = w; } else line = next;
+        });
+        lines.push(line);
+      });
+      return lines;
+    }
+    function frame(x, top, w, h) {
+      [[x, top, w, 0.7], [x, top + h, w + 0.7, 0.7], [x, top, 0.7, h], [x + w, top, 0.7, h]].forEach(function (b) {
+        doc.rect(b[0], b[1], b[2], b[3], INK);
+      });
+    }
+    function centre(text, size, bold, at) { doc.text((L + R - widthOf(doc.safe(text), size, bold)) / 2, at, text, size, bold, INK); }
+    function tick(x, base, on) {
+      frame(x, base - 7.5, 8.5, 8.5);
+      if (!on) return;
+      var Y = function (v) { return (doc.height - base + v).toFixed(2); };
+      doc.ops.push('q 1.3 w 0.067 0.067 0.067 RG ' + (x + 1.8).toFixed(2) + ' ' + Y(3) + ' m ' + (x + 3.8).toFixed(2) + ' ' + Y(0.9) + ' l ' +
+        (x + 7.2).toFixed(2) + ' ' + Y(6) + ' l S Q');
+    }
+
+    /* A table. cols: widths in percent. rows: lists of cells { t: text, th, b: bold, span, down: rows it covers,
+     * ticks: [[label, on]], list: [numbered points under the text] }; opt: { size, min: lowest row height }. */
+    function table(cols, rows, opt) {
+      var size = (opt && opt.size) || 8.8, lead = size * 1.24, pad = 5, W = R - L;
+      var xs = [L];
+      cols.forEach(function (p) { xs.push(xs[xs.length - 1] + W * p / 100); });
+      var taken = {}, cells = [], heights = rows.map(function () { return (opt && opt.min) || 0; });
+      rows.forEach(function (row, ri) {
+        var ci = 0;
+        row.forEach(function (cell) {
+          while (taken[ri + ':' + ci]) ci++;
+          var span = cell.span || 1, down = cell.down || 1;
+          for (var a = 0; a < down; a++) for (var b = 0; b < span; b++) taken[(ri + a) + ':' + (ci + b)] = 1;
+          var w = xs[ci + span] - xs[ci], lines = [];
+          if (cell.t) wrap(cell.t, size, !!cell.b, w - pad * 2).forEach(function (t) { lines.push([0, t]); });
+          (cell.list || []).forEach(function (t, k) {
+            wrap(t, size, false, w - pad * 2 - 13).forEach(function (l, j) { lines.push([13, l, j ? '' : 'abcdef'.charAt(k) + '.']); });
+          });
+          cells.push({ c: cell, r: ri, down: down, x: xs[ci], w: w, lines: lines, h: Math.max(1, lines.length) * lead + 5 });
+          ci += span;
+        });
+      });
+      cells.forEach(function (k) { if (k.down === 1) heights[k.r] = Math.max(heights[k.r], k.h); });
+      cells.forEach(function (k) {
+        if (k.down === 1) return;
+        var have = heights.slice(k.r, k.r + k.down).reduce(function (t, h) { return t + h; }, 0);
+        if (k.h > have) heights[k.r + k.down - 1] += k.h - have;
+      });
+      var tops = [y];
+      heights.forEach(function (h) { tops.push(tops[tops.length - 1] + h); });
+      cells.forEach(function (k) {
+        var top = tops[k.r], h = tops[k.r + k.down] - top, base = top + 2.5 + size * 0.95;
+        if (k.c.th) doc.rect(k.x, top, k.w, h, '#f3f5f3');
+        frame(k.x, top, k.w, h);
+        if (k.c.low) base = top + h - 4 - (k.lines.length - 1) * lead;
+        k.lines.forEach(function (l, j) {
+          if (l[2]) doc.text(k.x + pad, base + j * lead, l[2], size, false, INK);
+          doc.text(k.x + pad + l[0], base + j * lead, l[1], size, !!k.c.b, INK);
+        });
+        var tx = k.x + pad;
+        (k.c.ticks || []).forEach(function (t) {
+          doc.text(tx, base, t[0], size, true, INK);
+          tx += widthOf(t[0], size, true) + 4;
+          tick(tx, base, t[1]);
+          tx += 20;
+        });
+      });
+      y = tops[tops.length - 1];
+    }
+    var th = function (t, more) { return Object.assign({ t: t, th: true }, more); };
+    var td = function (t, more) { return Object.assign({ t: t === undefined || t === null ? '' : String(t), b: true }, more); };
+    function heading(t) { y += 13; doc.text(L, y, t, 9.5, true, INK); y += 4; }
+
+    // Page 1: the contract itself
+    var lh = 39, eh = 43;
+    doc.image(L, y, lh * logos.w / logos.h, lh, 'Im1');
+    var ew = eh * logos.partner.w / logos.partner.h;
+    doc.image(R - ew, y, ew, eh, 'Im2');
+    y += eh + 11;
+    centre(INTRO, 8, false, y);
+    y += 5;
+    frame(L, y, R - L, 18);
+    centre('EPWP CONTRACT OF EMPLOYMENT between', 11.5, true, y + 13);
+    y += 19;
+    heading('Employer Details');
+    table([21, 29, 21, 29], [
+      [th('Name'), td(EMPLOYER.name), th('Address', { down: 4 }), td(EMPLOYER.address.replace(/<br>/g, '\n'), { down: 4 })],
+      [th('Telephone'), td(EMPLOYER.telephone)], [th('Email'), td(EMPLOYER.email)], [th('Contact'), td('')]]);
+    centre('And', 8.8, true, y + 11);
+    y += 4;
+    heading('Employee Details');
+    table([21, 29, 21, 29], [
+      [th('Name'), td(c.name), th('Surname'), td(c.surname)],
+      [th('ID'), td(c.id), th('Cell'), td(c.cell)],
+      [th('Sex (M/F)'), { ticks: [['Male', c.gender === 'Male'], ['Female', c.gender === 'Female']] },
+        th('Disability'), { ticks: [['Yes', c.disability === 'Yes'], ['No', c.disability === 'No']] }],
+      [th('Primary Language'), td(''), th('Physical Address', { down: 2 }), td(c.address, { down: 2 })],
+      [th('Other Languages'), td('')],
+      [th('Highest Education Level Achieved'), td(c.qualification), th('Local Municipality'), td(c.local)],
+      [th('Other qualifications'), td(''), th('Ward'), td(c.ward)],
+      [th('Grant Received (Y/N)'), { ticks: [['Yes', false], ['No', false]] }, th('Grant type'), td('')]]);
+    heading('Employment Details');
+    table([24, 26, 20, 30], [
+      [th('Name of project'), td(JOB.project, { span: 3 })], [th('Place of work'), td(place, { span: 3 })],
+      [th('Job Title'), td(JOB.title, { span: 3 })], [th('Duties'), td(JOB.duties, { span: 3 })],
+      [th('Contract Start Date'), td(''), th('Contract Finish Date'), td('')],
+      [th('The wage is'), td(JOB.wage, { span: 3 })]]);
+    heading('Special Conditions');
+    table([50, 50], [[{ t: SPECIAL.text, list: SPECIAL.points }, { t: 'Payment', list: PAYMENT }], [{ t: PPE[0] + PPE[1], span: 2 }]], { size: 7.6 });
+    heading('Acceptance');
+    var line = function (a, b, d, e, name) {
+      table([25, 25, 25, 25], [[th(a), th(b), th(d), th(e)]], { size: 8 });
+      table([25, 25, 25, 25], [[{ t: '' }, { t: '' }, { t: name || '', b: true, low: true }, { t: '' }]], { min: 27 });
+    };
+    line('Employer Name', 'Employer Signature', 'Employee Name', 'Employee Signature', fullName);
+    line('Witness 1 Name', 'Witness 1 Signature', 'Witness 2 Name', 'Witness 2 Signature');
+
+    // Appendix E: two columns, as many pages as it needs
+    var gap = 20, cw = (R - L - gap) / 2, size = 8.2, lead = 10.4, items = [];
+    CONDITIONS.forEach(function (sec) {
+      items.push({ h: 5, gap: true });
+      wrap(sec[0], 8.8, true, cw).forEach(function (t) { items.push({ h: 12, keep: true, parts: [[0, t, 8.8, true]] }); });
+      sec[1].forEach(function (cl) {
+        var ind = cl[0] ? 27 : 0;
+        wrap(cl[1], size, false, cw - ind).forEach(function (t, k) {
+          items.push({ h: lead, parts: (k || !cl[0] ? [] : [[0, cl[0], size]]).concat([[ind, t, size]]) });
+        });
+        (cl[2] || []).forEach(function (sub) {
+          wrap(sub[1], size, false, cw - ind - 17).forEach(function (t, k) {
+            items.push({ h: lead, parts: (k ? [] : [[ind, sub[0], size]]).concat([[ind + 17, t, size]]) });
+          });
+        });
+        items.push({ h: 2, gap: true });
+      });
+    });
+    /** Lays items out in one column from index i; returns where the next column starts. */
+    function column(i, height, x, top, show) {
+      var used = 0;
+      while (i < items.length && items[i].gap) i++;   // no white space at the top of a column
+      for (; i < items.length; i++) {
+        var it = items[i];
+        if (used + it.h > height) break;
+        // A heading moves to the next column with its first two lines.
+        if (it.keep && used + it.h + lead * 2 > height) break;
+        used += it.h;
+        if (show && it.parts) it.parts.forEach(function (p) { doc.text(x + p[0], top + used - 2.5, p[1], p[2], !!p[3], INK); });
+      }
+      return i;
+    }
+    var ack = wrap('I, ' + fullName + ' (ID ' + c.id + '), confirm that these conditions of service were explained to me in a language ' +
+      'I understand and that I received a copy.', 9, false, R - L);
+    var ackH = 14 + ack.length * 11.5 + 14 + 28;
+    var at = 0, first = true;
+    while (at < items.length) {
+      doc.newPage();
+      y = TOP;
+      if (first) { y += 10; doc.text(L, y, 'APPENDIX E - Conditions of Service', 11.5, true, INK); y += 6; first = false; }
+      var room = FOOT - y, height = room;
+      // The last page: both columns equally long, with the acknowledgement under them.
+      if (column(column(at, room - ackH), room - ackH) >= items.length) {
+        height = 20;
+        while (column(column(at, height), height) < items.length) height += 4;
+      }
+      var mid = column(at, height, L, y, true);
+      at = column(mid, height, L + cw + gap, y, true);
+      y += height;
+    }
+    if (y + ackH > FOOT) { doc.newPage(); y = TOP; }
+    y += 14;
+    ack.forEach(function (t) { doc.text(L, y, t, 9, false, INK); y += 11.5; });
+    table([25, 25, 25, 25], [[th('Employee Signature'), th('Date'), th('Employer Signature'), th('Date')]], { size: 8 });
+    table([25, 25, 25, 25], [[{ t: '' }, { t: '' }, { t: '' }, { t: '' }]], { min: 27 });
+
+    // Every page: whose contract, the page number, and boxes for both parties' initials
+    doc.pages.forEach(function (ops, i) {
+      doc.ops = ops;
+      var top = doc.height - 46;
+      doc.text(L, top + 26, fullName + ' - ' + c.ref + ' - page ' + (i + 1) + ' of ' + doc.pages.length, 6.5, false, '#555555');
+      ['Employer', 'Employee'].forEach(function (t, k) {
+        var x = R - 93 + k * 50;
+        frame(x, top, 43, 28);
+        doc.text(x + 3, top + 7.5, t, 6.5, false, INK);
+      });
+    });
+  }
+
   /** Opens the contract of one selected candidate in a new tab. Returns false if the browser blocked it. */
   function open(candidate, institution) {
     var html = build(candidate, institution, location.href);
@@ -351,5 +571,5 @@
     return !!win;
   }
 
-  window.EPWPContract = { open: open, build: build };
+  window.EPWPContract = { open: open, build: build, draw: draw };
 })();

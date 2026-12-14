@@ -1076,7 +1076,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   <div class="wrap list-wrap">
     <div class="alert" id="appt-alert" role="alert" hidden style="margin-top:14px"></div>
     <p class="sel-note">From the contract onwards, for the people who were <strong>Selected</strong>: contract sent, contract signed, signed contract received back, appointed, and their documents.
-      People come onto this list when their contract is marked as sent.</p>
+      People come onto this list when their contract is marked as sent.
+      <strong>Bulk download</strong> saves every contract of a district that was not sent yet in one ZIP file and marks them as sent.</p>
     <div class="filters sel-filters">
       <div class="field" id="appt-district-wrap" hidden>
         <label for="appt-district">District</label>
@@ -1086,6 +1087,10 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         <label for="appt-inst">Institution</label>
         <select id="appt-inst"><option value="">All institutions</option></select>
       </div>
+      <button class="btn" type="button" id="appt-bulk" disabled hidden title="All contracts of the chosen district that were not sent yet, in one ZIP file. The people are then marked as Contract sent">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
+        <span id="appt-bulk-label">Bulk download</span>
+      </button>
       <button class="btn ghost" type="button" id="appt-export" disabled>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
         <span>Download to Excel</span>
@@ -1095,6 +1100,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         <span id="appt-audit-label">Audit report, A to Z (PDF)</span>
       </button>
     </div>
+    <p class="sel-note" id="appt-note" role="status" hidden></p>
     <div class="kpis" id="appt-kpis"></div>
     <div class="filters sel-filters">
       <div class="field">
@@ -1386,7 +1392,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 
 <script src="assets/config.js"></script>
 <script src="assets/units.js"></script>
-<script src="assets/contract.js"></script>
+<script src="assets/contract.js?v=2"></script>
 <script>
 (function () {
   'use strict';
@@ -2420,13 +2426,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     for (var i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
     return (c ^ 0xFFFFFFFF) >>> 0;
   }
-  function zip(files) {
+  function zip(files, type) {
     var enc = new TextEncoder(), parts = [], central = [], offset = 0;
     var now = new Date();
     var time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
     var date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
     files.forEach(function (f) {
-      var name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+      var name = enc.encode(f.name), data = f.bytes || enc.encode(f.text), crc = crc32(data);
       var head = new DataView(new ArrayBuffer(30));
       head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(6, 0x0800, true);
       head.setUint16(8, 0, true); head.setUint16(10, time, true); head.setUint16(12, date, true);
@@ -2445,7 +2451,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var end = new DataView(new ArrayBuffer(22));
     end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
     end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
-    return new Blob(parts.concat(central, [end.buffer]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    return new Blob(parts.concat(central, [end.buffer]), { type: type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
   function xmlText(v) {
     return String(v === null || v === undefined ? '' : v)
@@ -2843,6 +2849,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   function latin1(s) { var b = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 255; return b; }
   function pdfSafe(s) {
     return String(s).replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+      .replace(/[\u0100-\u024f\u1e00-\u1eff]/g, function (c) { return c.normalize('NFD').charAt(0); })   // a letter these fonts do not have: without its accent
       .replace(/[^\x20-\x7e\xa0-\xff]/g, '?');
   }
   function textWidth(s, size, bold) {
@@ -2862,7 +2869,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   function n2(v) { return (Math.round(v * 100) / 100).toString(); }
 
   function pdfDoc() {
-    var doc = { pages: [], ops: null };
+    var doc = { pages: [], ops: null, width: PDF_W, height: PDF_H };
+    doc.safe = function (s) { return String(s).split('\n').map(pdfSafe).join('\n'); };
     doc.newPage = function () { doc.ops = []; doc.pages.push(doc.ops); };
     // y is measured from the top of the page, as on screen.
     doc.rect = function (x, y, w, h, color) {
@@ -3502,11 +3510,12 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   /* ---------- Appointed: from the contract onwards ---------- */
   // One list of everyone Selected, with every step so far. The server does not
   // read the applications for it; filters and counts are worked out here.
-  var apptData = null, apptSeq = 0, apptOffset = 0, apptFocus = '', apptChangedSince = false;
+  var apptData = null, apptSeq = 0, apptOffset = 0, apptFocus = '', apptChangedSince = false, bulkBusy = false;
   var APPT_PAGE = 25;
   var APPT_STEPS = [['applied', 'Applied'], ['shortlisted', 'Shortlisted'], ['verified', 'ID and results verified'], ['selected', 'Selected'],
     ['sent', 'Contract sent'], ['signed', 'Contract signed'], ['returned', 'Signed contract received back'], ['appointed', 'Appointed']];
   var EARLY = { shortlisted: true, verified: true };   // steps before Selected: these can be missing, not still to come
+  var BULK_OLD = 'Bulk download is not switched on yet. The administrator must update the Apps Script (Deploy > Manage deployments > New version).';
   var APPT_OLD = 'Appointed is not switched on yet. The administrator must update the Apps Script (Deploy > Manage deployments > New version).';
 
   function receivedOf(files) {
@@ -3587,16 +3596,19 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     ['appt-scope', 'appt-status', 'appt-page'].forEach(function (id) { $(id).textContent = ''; });
     $('appt-search').value = '';
     $('appt-export').disabled = $('appt-audit').disabled = true;
+    $('appt-bulk').hidden = $('appt-bulk').disabled = true;
+    apptNote('');
     [$('appt-district'), $('appt-inst')].forEach(function (el) { while (el.options.length > 1) el.remove(1); });
     apptAlert('');
   }
   function loadAppt() {
     var s = session();
-    if (!s) return sessionEnded();
+    if (!s) return Promise.resolve(sessionEnded());
     var seq = ++apptSeq;
     apptAlert('');
+    $('appt-bulk').disabled = true;   // never the list of the district chosen before
     $('appt-status').textContent = 'Loading...';
-    post({ action: 'appointed', token: s.token, district: apptDistrict() }).then(function (out) {
+    return post({ action: 'appointed', token: s.token, district: apptDistrict() }).then(function (out) {
       if (seq !== apptSeq) return;
       if (out && out.error === 'auth') return sessionEnded();
       if (!out || !out.ok || !out.rows) {
@@ -3638,6 +3650,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     Object.keys(seen).forEach(function (id) { pick.add(new Option(seen[id][0] + ' (' + num(seen[id][1]) + ')', id)); });
     pick.value = seen[keep] ? keep : '';
     $('appt-export').disabled = $('appt-audit').disabled = !apptData.rows.length;
+    $('appt-bulk').hidden = !apptData.canSelect;
+    if (!bulkBusy) $('appt-bulk').disabled = !apptData.rows.length;
     renderApptCards();
     renderApptRows();
   }
@@ -3773,6 +3787,105 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       }).catch(function () { say('The contract could not be opened. Check your internet connection and try again.'); });
     });
     return b;
+  }
+
+  /* Bulk download: the contracts of one district (or one institution in it) that were not sent yet, as a ZIP with
+   * a PDF for each person in a folder for each institution. Once the ZIP is made, they are marked as Contract sent. */
+  function bulkDownload() {
+    var s = session();
+    if (!s) return sessionEnded();
+    if (!apptData) return;
+    apptAlert('');
+    apptNote('');
+    if (!apptDistrict()) {
+      apptAlert('Choose a district first. The download is made for one district at a time and gets its name.');
+      $('appt-district').focus();
+      return;
+    }
+    var rows = apptScope(apptData.rows), inst = $('appt-inst').value;
+    var name = apptData.scope + (inst && rows.length ? ' - ' + rows[0].institutionName : '');
+    var todo = rows.filter(function (r) { return !r.contract.stage; }), again = false;
+    var contracts = function (n) { return num(n) + (n === 1 ? ' contract' : ' contracts'); };
+    if (todo.length) {
+      if (!window.confirm('Download ' + contracts(todo.length) + ' for ' + name + '?\n\n' +
+        (todo.length === 1 ? 'The person' : 'These people') + ' will then be marked as "Contract sent".')) return;
+    } else {
+      todo = rows.filter(function (r) { return r.contract.stage === 'Contract sent'; });
+      again = true;
+      if (!todo.length) { apptAlert('There are no contracts waiting to be sent or signed for ' + name + '.'); return; }
+      if (!window.confirm('All contracts for ' + name + ' were already sent.\n\nDownload the ' + contracts(todo.length) +
+        ' still waiting for signature again? Nothing will change on the list.')) return;
+    }
+    var btn = $('appt-bulk'), controls = [btn, $('appt-district'), $('appt-inst')];
+    controls.forEach(function (c) { c.disabled = true; });
+    bulkBusy = true;
+    var say = function (t) { $('appt-bulk-label').textContent = t; };
+    say('Preparing...');
+    var refs = todo.map(function (r) { return r.ref; });
+    var stop = function (message) { var e = new Error(message); e.known = true; throw e; };
+    var check = function (out) {
+      if (out && out.error === 'auth') { sessionEnded(); stop(''); }
+      if (!out || !out.ok) stop(!out || out.error === 'closed' || (out.error === 'invalid' && !out.message) ? BULK_OLD : out.message);
+      return out;
+    };
+    var saved = 0;
+    Promise.all([post({ action: 'bulk-contracts', token: s.token, refs: refs, again: again }), logoJpeg('assets/ecdoh-logo.png'),
+      logoJpeg('assets/epwp-logo.png')]).then(function (res) {
+      var people = check(res[0]).people || stop(BULK_OLD), logos = res[1];
+      if (!logos || !res[2]) stop('The logos for the contracts could not be loaded. Check your internet connection and try again.');
+      if (!people.length) stop('Somebody else has just sent these contracts. The list has been refreshed.');
+      logos.partner = res[2];
+      var files = [], folder = function (t) { return t.replace(/[\\\/:*?"<>|]+/g, '-').trim(); };
+      people.sort(function (a, b) { var p = a.institutionName + '|' + a.surname + '|' + a.name, q = b.institutionName + '|' + b.surname + '|' + b.name; return p < q ? -1 : 1; });
+      var next = function (i) {
+        if (i === people.length) return files;
+        var p = people[i], doc = pdfDoc();
+        say('Contract ' + num(i + 1) + ' of ' + num(people.length));
+        doc.pages = [];
+        doc.newPage();
+        EPWPContract.draw(doc, textWidth, logos, p, { name: p.institutionName, district: p.district });
+        return pdfBlob(doc, logos).arrayBuffer().then(function (buf) {
+          files.push({ name: folder(name) + '/' + folder(p.institutionName) + '/' + fileSafe((p.surname + ' ' + p.name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’]/g, '')) + '_' + fileSafe(p.ref) + '.pdf',
+            bytes: new Uint8Array(buf) });
+          return next(i + 1);
+        });
+      };
+      return next(0).then(function () {
+        downloadBlob(zip(files, 'application/zip'), folder(name) + '.zip');
+        saved = files.length;
+        if (again) return null;
+        say('Marking as sent...');
+        // Asking twice does no harm: only people who are still "Not sent" are marked.
+        var mark = function () { return post({ action: 'bulk-sent', token: s.token, refs: people.map(function (p) { return p.ref; }) }); };
+        return mark().catch(mark).then(check);
+      }).then(function (out) {
+        var left = refs.length - people.length;
+        if (out) { selChanged = true; apptChangedSince = true; }
+        return loadAppt().then(function () {
+          apptNote(name + '.zip was downloaded with ' + contracts(saved) + '.' +
+            (out ? ' ' + num(out.marked.length) + (out.marked.length === 1 ? ' person is' : ' people are') + ' now marked as Contract sent.' : '') +
+            (left ? ' ' + num(left) + ' left out: their status was changed in the meantime, or the application was not found.' : ''));
+        });
+      });
+    }).catch(function (err) {
+      if (err.known && !err.message) return;   // signed out
+      if (!err.known) console.error(err);
+      var why = err.known ? err.message : 'Check your internet connection and try again.';
+      return loadAppt().then(function () {
+        apptAlert(saved ? 'The ZIP was downloaded, but the people could not be marked as Contract sent. ' + why +
+          ' The list below shows who is marked; click Bulk download again for the others.'
+          : err.known ? why : 'The contracts could not be downloaded, and nothing was marked as sent. ' + why);
+      });
+    }).then(function () {
+      bulkBusy = false;
+      controls.forEach(function (c) { c.disabled = false; });
+      say('Bulk download');
+      btn.disabled = !apptData || !apptData.rows.length;
+    });
+  }
+  function apptNote(text) {
+    $('appt-note').textContent = text;
+    $('appt-note').hidden = !text;
   }
 
   /* Excel: one line per person with every step, and the totals per institution. */
@@ -5423,12 +5536,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 
   $('sel-district').addEventListener('change', loadSel);
   $('sel-find').addEventListener('input', renderSel);
-  $('appt-district').addEventListener('change', function () { $('appt-inst').value = ''; apptOffset = 0; loadAppt(); });
+  $('appt-district').addEventListener('change', function () { apptNote(''); $('appt-inst').value = ''; apptOffset = 0; loadAppt(); });
   $('appt-inst').addEventListener('change', function () { apptOffset = 0; if (apptData) { renderApptCards(); renderApptRows(); } });
   $('appt-show').addEventListener('change', function () { apptOffset = 0; if (apptData) renderApptRows(); });
   $('appt-search').addEventListener('input', function () { apptOffset = 0; if (apptData) renderApptRows(); });
   $('appt-prev').addEventListener('click', function () { apptOffset = Math.max(0, apptOffset - APPT_PAGE); renderApptRows(); });
   $('appt-next').addEventListener('click', function () { apptOffset += APPT_PAGE; renderApptRows(); });
+  $('appt-bulk').addEventListener('click', bulkDownload);
   $('appt-export').addEventListener('click', function () { if (apptData) exportAppt(); });
   $('appt-audit').addEventListener('click', auditAppt);
   $('sel-export').addEventListener('click', exportSel);

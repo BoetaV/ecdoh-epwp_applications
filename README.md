@@ -635,6 +635,15 @@ District users see their own district, provincial users every district.
 - **The cards** count each step out of the number selected, for the district and
   institution chosen. *Contract sent* includes those who have since signed or
   been appointed.
+- **Bulk download** (users with selection access): choose a district, and an
+  institution if only its contracts are needed. Every contract that was *not sent
+  yet* is saved in one ZIP file named after the district (for example *Chris Hani
+  District.zip*), as a PDF per person in a folder per institution. Once the ZIP is
+  made, those people are marked **Contract sent**, the cards change, and each one is
+  logged in the Selection History with the reason *Bulk download*. When nothing is
+  waiting to be sent, the button offers the contracts still waiting for signature
+  again, without changing anything. The files hold ID numbers and home addresses,
+  so send them only to the district office.
 - **Download to Excel:** one line per person on the list with the date and name
   behind every step, and a second sheet with the totals per institution.
 - **Audit report, A to Z (PDF):** the full audit report for the district or

@@ -1596,7 +1596,7 @@ function doGet() {
   // "uploads" and "capture" tell the website which features this version has.
   return json_({ ok: true, service: 'EPWP general worker applications', uploads: true, capture: true, accountRequests: true,
     download: true, dashboard: true, selection: true, verification: true, documents: true, contracts: true, employeeDocuments: true,
-    appointed: true });
+    appointed: true, bulkContracts: true });
 }
 
 function doPost(e) {
@@ -1627,6 +1627,8 @@ function doPost(e) {
       case 'contract': return json_(contract_(data, sessionUser_(data.token)));
       case 'appointed': return json_(appointed_(data, sessionUser_(data.token)));
       case 'contract-details': return json_(contractDetails_(data, sessionUser_(data.token)));
+      case 'bulk-contracts': return json_(bulkContracts_(data, sessionUser_(data.token)));
+      case 'bulk-sent': return json_(bulkSent_(data, sessionUser_(data.token)));
       case 'employee-upload': return json_(employeeUpload_(data, sessionUser_(data.token)));
       case 'employee-document': return json_(employeeDocument_(data, sessionUser_(data.token)));
       case 'target-reason': return json_(targetReason_(data, sessionUser_(data.token)));
@@ -3613,12 +3615,99 @@ function contractDetails_(data, user) {
   for (var i = 0; i < refs.length; i++) {
     if (refs[i][0] !== ref) continue;
     var row = apps.getRange(i + 2, 1, 1, HEADERS.length).getValues()[0];
-    var get = function (h) { return String(row[HEADERS.indexOf(h)] || '').replace(/^'/, ''); };
-    return { ok: true, person: { ref: ref, name: get('Name'), surname: get('Surname'), id: get('SouthAfricanID'), gender: get('Gender'),
-      disability: get('DisabilityStatus'), cell: phoneText_(get('CellphoneNumber')), address: get('CurrentAddress'),
-      qualification: get('HighestSchoolLevel'), local: get('LocalMunicipality'), ward: wardOf_(get('MunicipalWardNo')) } };
+    return { ok: true, person: contractPerson_(row) };
   }
   return bad('Application ' + ref + ' was not found.');
+}
+
+/** What the contract of employment needs from a row of the Applications tab. */
+function contractPerson_(row) {
+  var get = function (h) { return String(row[HEADERS.indexOf(h)] || '').replace(/^'/, ''); };
+  return { ref: get('Reference'), name: get('Name'), surname: get('Surname'), id: get('SouthAfricanID'), gender: get('Gender'),
+    disability: get('DisabilityStatus'), cell: phoneText_(get('CellphoneNumber')), address: get('CurrentAddress'),
+    qualification: get('HighestSchoolLevel'), local: get('LocalMunicipality'), ward: wardOf_(get('MunicipalWardNo')) };
+}
+
+/**
+ * For the bulk download and the marking after it: those of data.refs who are
+ * Selected in this user's scope and whose contract is at the given stage now.
+ */
+function bulkPeople_(data, user, stage) {
+  if (!user.canSelect) {
+    return { ok: false, error: 'forbidden', message: 'You can look at the contracts, but not send them. Ask the administrator for selection access.' };
+  }
+  if (!Array.isArray(data.refs) || !data.refs.length || data.refs.length > 2000) {
+    return { ok: false, error: 'invalid', message: 'There are no contracts to download.' };
+  }
+  var insts = {}, sel = selections_(), contracts = contracts_(), seen = {}, list = [];
+  allocations_().forEach(function (a) { if (canSee_(user, a.district)) insts[a.id] = a; });
+  data.refs.forEach(function (ref) {
+    ref = String(ref).trim();
+    var s = Object.prototype.hasOwnProperty.call(sel, ref) ? sel[ref] : null;
+    if (seen[ref] || !s || s.status !== 'Selected' || !insts[s.institution]) return;
+    seen[ref] = 1;
+    if (contractStage_(contracts[ref], s) === stage) list.push({ ref: ref, s: s, inst: insts[s.institution], contract: contracts[ref] });
+  });
+  return { ok: true, list: list };
+}
+
+/** The contract details of many people at once. Nothing is changed here. */
+function bulkContracts_(data, user) {
+  ensureAllocationTabs_();
+  var found = bulkPeople_(data, user, data.again ? 'Contract sent' : '');
+  if (!found.ok) return found;
+  var want = {};
+  found.list.forEach(function (x) { want[x.ref] = x; });
+  var people = [];
+  readRows_(getSheet_(), ['Reference', 'Name', 'Surname', 'SouthAfricanID', 'Gender', 'DisabilityStatus', 'CurrentAddress',
+    'CellphoneNumber', 'LocalMunicipality', 'MunicipalWardNo', 'HighestSchoolLevel']).forEach(function (row) {
+    var x = want[String(row[HEADERS.indexOf('Reference')]).trim()];
+    if (!x || x.done) return;
+    x.done = true;
+    var person = contractPerson_(row);
+    person.institutionName = x.inst.name;
+    person.district = displayDistrict_(x.inst.district);
+    people.push(person);
+  });
+  return { ok: true, people: people };
+}
+
+/** After a bulk download: marks the contracts as sent, in one go, and logs each person in the Selection History. */
+function bulkSent_(data, user) {
+  ensureAllocationTabs_();
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(25000); } catch (err) {
+    return { ok: false, error: 'busy', message: 'The system is busy. Please try again in a minute.' };
+  }
+  try {
+    var found = bulkPeople_(data, user, '');
+    if (!found.ok) return found;
+    if (!found.list.length) return { ok: true, marked: [] };
+    var now = new Date(), by = safeCell_(user.name + ' (' + user.username + ')');
+    var sheet = headedSheet_(CONTRACT_SHEET, CONTRACT_HEADERS), width = CONTRACT_HEADERS.length;
+    var write = function (at, rows) {
+      sheet.getRange(at, 1, rows.length, width - 1).setNumberFormat('@');
+      sheet.getRange(at, width, rows.length, 1).setNumberFormat('yyyy-mm-dd hh:mm');
+      sheet.getRange(at, 1, rows.length, width).setValues(rows);
+    };
+    var added = [], history = [];
+    found.list.forEach(function (x) {
+      var line = [x.ref, safeCell_(x.s.applicant), x.s.idNumber, displayDistrict_(x.inst.district), safeCell_(x.inst.name),
+        'Contract sent', by, now];
+      if (x.contract) write(x.contract.row, [line]); else added.push(line);   // set back earlier: keep its row
+      history.push([now, x.ref, safeCell_(x.s.applicant), safeCell_(x.inst.name), 'Contract: not sent', 'Contract: Contract sent',
+        'Bulk download', by]);
+    });
+    if (added.length) write(sheet.getLastRow() + 1, added);
+    var log = headedSheet_(SEL_LOG_SHEET, SEL_LOG_HEADERS), at = log.getLastRow() + 1;
+    log.getRange(at, 1, history.length, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+    log.getRange(at, 1, history.length, SEL_LOG_HEADERS.length).setValues(history);
+    SpreadsheetApp.flush();
+    bumpData_();
+    return { ok: true, marked: found.list.map(function (x) { return x.ref; }) };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* ---------- employee documents (contracts, bank details, attendance registers) ---------- */
