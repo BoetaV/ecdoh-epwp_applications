@@ -702,7 +702,7 @@ function importList_(commit, receivedDate) {
       cs.getRange(cStart, 1, log.length, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
       cs.getRange(cStart, 1, log.length, CORRECTIONS_HEADERS.length).setValues(log);
     }
-    if (toAdd.length || facChanged) bumpData_();
+    if (toAdd.length || facChanged) bumpApps_();
 
     sheet.getRange(1, resultCol + 1, 1, IMPORT_RESULTS.length).setValues([IMPORT_RESULTS])
       .setFontWeight('bold').setBackground('#0a6b3d').setFontColor('#ffffff');
@@ -1460,7 +1460,7 @@ function applyCorrections_() {
       if (props.getProperty('correction:' + c.id)) return;
       props.setProperty('correction:' + c.id, JSON.stringify(c.run()));
     });
-    bumpData_();
+    bumpApps_();
   } finally {
     lock.releaseLock();
   }
@@ -1595,7 +1595,8 @@ function moveToChrisHani_(c) {
 function doGet() {
   // "uploads" and "capture" tell the website which features this version has.
   return json_({ ok: true, service: 'EPWP general worker applications', uploads: true, capture: true, accountRequests: true,
-    download: true, dashboard: true, selection: true, verification: true, documents: true, contracts: true, employeeDocuments: true });
+    download: true, dashboard: true, selection: true, verification: true, documents: true, contracts: true, employeeDocuments: true,
+    appointed: true });
 }
 
 function doPost(e) {
@@ -1624,6 +1625,8 @@ function doPost(e) {
       case 'select': return json_(select_(data, sessionUser_(data.token)));
       case 'verify': return json_(verify_(data, sessionUser_(data.token)));
       case 'contract': return json_(contract_(data, sessionUser_(data.token)));
+      case 'appointed': return json_(appointed_(data, sessionUser_(data.token)));
+      case 'contract-details': return json_(contractDetails_(data, sessionUser_(data.token)));
       case 'employee-upload': return json_(employeeUpload_(data, sessionUser_(data.token)));
       case 'employee-document': return json_(employeeDocument_(data, sessionUser_(data.token)));
       case 'target-reason': return json_(targetReason_(data, sessionUser_(data.token)));
@@ -1717,7 +1720,7 @@ function saveApplication_(data, user) {
     sheet.getRange(lastRow + 1, 2, 1, HEADERS.length - 1).setNumberFormat('@');
     sheet.getRange(lastRow + 1, 1, 1, HEADERS.length).setValues([row]);
     SpreadsheetApp.flush();
-    bumpData_();
+    bumpApps_();
 
     return { ok: true, ref: ref, submitted: formatWhen_(now) };
   } catch (err) {
@@ -2072,6 +2075,22 @@ function bumpData_() {
   } catch (err) { console.error(err); }
 }
 
+/**
+ * Call when the applications or the institutions change: they are then counted
+ * again, once. Statuses, checks, contracts and uploads only need bumpData_.
+ */
+function bumpApps_() {
+  try {
+    PropertiesService.getScriptProperties().setProperty('appsVersion', String(Date.now()) + Math.floor(Math.random() * 1000));
+  } catch (err) { console.error(err); }
+  bumpData_();
+}
+
+/** Changes only when the applications or the institutions change. */
+function appsKey_() {
+  return [getSheet_().getLastRow(), ALLOCATIONS_VERSION, PropertiesService.getScriptProperties().getProperty('appsVersion') || '0'].join(':');
+}
+
 function cacheGet_(key) {
   try {
     var cache = CacheService.getScriptCache();
@@ -2088,19 +2107,22 @@ function cacheGet_(key) {
   } catch (err) { return null; }
 }
 
-function cachePut_(key, value) {
+function cachePut_(key, value, seconds) {
+  seconds = seconds || CACHE_SECONDS;
   try {
     var cache = CacheService.getScriptCache();
     var text = JSON.stringify(value), size = 80000, count = Math.ceil(text.length / size) || 1;
     if (count > 20) return;
-    for (var i = 0; i < count; i++) cache.put(key + ':' + i, text.slice(i * size, (i + 1) * size), CACHE_SECONDS);
-    cache.put(key, String(count), CACHE_SECONDS);
+    for (var i = 0; i < count; i++) cache.put(key + ':' + i, text.slice(i * size, (i + 1) * size), seconds);
+    cache.put(key, String(count), seconds);
   } catch (err) { console.error(err); }
 }
 
 /** Simple trigger: an edit made directly in the Sheet also refreshes the screens. */
 function onEdit(e) {
-  bumpData_();
+  var tab = '';
+  try { tab = e.range.getSheet().getName(); } catch (err) { /* not known: count again to be safe */ }
+  if (!tab || tab === SHEET_NAME || tab === ALLOC_SHEET) bumpApps_(); else bumpData_();
 }
 
 /* =====================================================================
@@ -2321,12 +2343,12 @@ var TOP_QUALIFICATIONS = 12;
  * counts are returned, never personal details.
  */
 function stats_(data, user) {
-  var key = 'stats:' + dataVersion_() + ':' + (user.provincial ? 'P' : 'D:' + user.districtCode) + ':' +
+  var key = 'stats:' + appsKey_() + ':' + (user.provincial ? 'P' : 'D:' + user.districtCode) + ':' +
     String(data.district || '') + ':' + String(data.local || '');
   var out = cacheGet_(key);
   if (!out) {
     out = computeStats_(data, user);
-    cachePut_(key, out);
+    cachePut_(key, out, SESSION_SECONDS);
   }
   return out;
 }
@@ -2533,7 +2555,7 @@ function ensureAllocationTabs_() {
     }
     SpreadsheetApp.flush();
     props.setProperty('allocationsVersion', ALLOCATIONS_VERSION);
-    bumpData_();
+    bumpApps_();
   } finally {
     lock.releaseLock();
   }
@@ -2777,6 +2799,8 @@ function selections_() {
       institution: districtCode_(r[3]) + '|' + String(r[4]),
       institutionName: String(r[4]),
       status: String(r[5] || '').trim(),
+      applicant: String(r[1] || '').replace(/^'/, ''), idNumber: String(r[2] || '').replace(/^'/, ''),
+      cell: phoneText_(r[9]), alt: phoneText_(r[10]),
       reason: String(r[6] || ''),
       by: String(r[7] || ''),
       on: on instanceof Date ? Utilities.formatDate(on, TIME_ZONE, 'yyyy-MM-dd HH:mm') : String(on || '')
@@ -2785,10 +2809,15 @@ function selections_() {
   return map;
 }
 
-function applicantAge_(row, col, now) {
+function applicantDob_(row, col) {
   var dob = row[col.DateOfBirth];
   dob = dob instanceof Date ? Utilities.formatDate(dob, TIME_ZONE, 'yyyy-MM-dd') : String(dob || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) dob = idBirthDate_(String(row[col.SouthAfricanID]).replace(/\D/g, ''));
+  return dob || '';
+}
+
+function applicantAge_(row, col, now) {
+  var dob = applicantDob_(row, col);
   return dob ? ageOn_(dob, now) : null;
 }
 
@@ -2823,7 +2852,7 @@ function selectionScope_(data, user) {
 function institutions_(data, user) {
   ensureAllocationTabs_();
   var district = selectionScope_(data, user);
-  var key = 'inst5:' + dataVersion_() + ':' + ALLOCATIONS_VERSION + ':' + (user.provincial ? 'P' : 'D:' + user.districtCode) +
+  var key = 'inst6:' + dataVersion_() + ':' + ALLOCATIONS_VERSION + ':' + (user.provincial ? 'P' : 'D:' + user.districtCode) +
     ':' + (district || 'all');
   var out = cacheGet_(key);
   if (!out) {
@@ -2834,9 +2863,111 @@ function institutions_(data, user) {
   return out;
 }
 
+/* ---------- the application figures, counted once ----------
+ * Applications are closed, so they are not counted again every time somebody
+ * changes a status. The figures are kept in a hidden tab and only worked out
+ * again when an application or institution is added or changed (appsKey_).
+ */
+var FIGURES_SHEET = 'Application Figures';
+var FIGURES_VERSION = 'f1';
+var FIGURES_CHUNK = 40000;   // a cell holds at most 50 000 characters
+
+function emptyScope_() {
+  return { total: 0, groups: emptyGroups_(), byDistrict: {}, channel: { online: 0, captured: 0 }, others: [] };
+}
+
+function applicationFigures_(allocs) {
+  var key = FIGURES_VERSION + ':' + appsKey_();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(FIGURES_SHEET);
+  var data = null;
+  if (sheet && sheet.getLastRow() > 1) {
+    try {
+      var head = sheet.getRange(1, 1, 1, 3).getDisplayValues()[0];
+      if (head[0] === key) {
+        var text = sheet.getRange(2, 1, Number(head[1]), 1).getValues().map(function (r) { return String(r[0]).slice(1); }).join('');
+        if (text.length === Number(head[2])) data = JSON.parse(text);
+      }
+    } catch (err) { console.error(err); }
+  }
+  if (!data) {
+    data = countApplications_(allocs);
+    try {
+      if (!sheet) { sheet = ss.insertSheet(FIGURES_SHEET); sheet.hideSheet(); }
+      var json = JSON.stringify(data), rows = [];
+      for (var i = 0; i < json.length; i += FIGURES_CHUNK) rows.push(['|' + json.slice(i, i + FIGURES_CHUNK), '', '']);
+      rows.unshift([key, String(rows.length), String(json.length)]);
+      if (sheet.getMaxRows() < rows.length) sheet.insertRowsAfter(sheet.getMaxRows(), rows.length - sheet.getMaxRows());
+      sheet.getRange(1, 1, rows.length, 3).setNumberFormat('@').setValues(rows);   // in one go, so never half written
+    } catch (err) { console.error(err); }   // not kept: counted again next time
+  }
+  var people = null;
+  /** One applicant: how they applied and their target groups (youth: by their age now). */
+  data.person = function (ref, now) {
+    if (!people) {
+      people = {};
+      data.people.split('\n').forEach(function (l) { var p = l.split(','); people[p[0]] = p; });
+    }
+    var p = people[ref];
+    if (!p) return null;
+    var flags = Number(p[2]);
+    return { paper: !!(flags & 4), groups: { youth: !!p[1] && ageOn_(p[1], now) <= YOUTH_MAX_AGE, women: !!(flags & 1), pwd: !!(flags & 2) } };
+  };
+  return data;
+}
+
+/** Counts every application: per institution, per district and for all districts. */
+function countApplications_(allocs) {
+  var match = institutionMatcher_(allocs);
+  var values = readRows_(getSheet_(), ['Reference', 'SouthAfricanID', 'DateOfBirth', 'Gender', 'DisabilityStatus',
+    'District', 'NearestFacility', 'Channel']);
+  var col = {};
+  HEADERS.forEach(function (h, i) { col[h] = i; });
+  var now = new Date();
+  var inst = {}, scopes = {}, people = [];
+  values.forEach(function (row) {
+    var targets = match.all(row[col.NearestFacility], row[col.District]);
+    var dob = applicantDob_(row, col);
+    var g = targetGroups_(row, col, now);
+    var paper = row[col.Channel] === 'Captured';
+    people.push([String(row[col.Reference]), dob, (g.women ? 1 : 0) + (g.pwd ? 2 : 0) + (paper ? 4 : 0)].join(','));
+    var code = districtCode_(row[col.District]);
+    var within = { all: 1 };
+    targets.forEach(function (a) {
+      within[a.district] = 1;
+      var st = inst[a.id] = inst[a.id] || { applications: 0, drawn: 0, online: 0, captured: 0, women: 0, youth: 0, disabled: 0 };
+      st.applications++;
+      if (drawnFor_(a, row[col.NearestFacility])) st.drawn++;
+      if (paper) st.captured++; else st.online++;
+      if (g.women) st.women++;
+      if (g.pwd) st.disabled++;
+      if (g.youth) st.youth++;
+    });
+    if (!targets.length && code) within[code] = 1;
+    Object.keys(within).forEach(function (k) {
+      var sc = scopes[k] = scopes[k] || emptyScope_();
+      sc.total++;
+      addGroups_(sc.groups, g);
+      if (paper) sc.channel.captured++; else sc.channel.online++;
+      var dn = displayDistrict_(code) || 'Not recorded';
+      addGroups_(sc.byDistrict[dn] = sc.byDistrict[dn] || emptyGroups_(), g);
+      if (targets.length) return;
+      var name = String(row[col.NearestFacility] || '').trim() || 'Not recorded';
+      var at = (sc.index = sc.index || {}), ok = code + '|' + name;
+      if (!at[ok]) sc.others.push(at[ok] = { district: displayDistrict_(code), facility: name, applications: 0, online: 0, captured: 0 });
+      at[ok].applications++;
+      if (paper) at[ok].captured++; else at[ok].online++;
+    });
+  });
+  Object.keys(scopes).forEach(function (k) {
+    delete scopes[k].index;
+    scopes[k].others.sort(function (x, y) { return y.applications - x.applications; });
+  });
+  return { on: Utilities.formatDate(now, TIME_ZONE, "d MMMM yyyy 'at' HH:mm"), inst: inst, scopes: scopes, people: people.join('\n') };
+}
+
 function computeInstitutions_(district, user) {
   var allocs = allocations_();
-  var match = institutionMatcher_(allocs);
   var inScope = function (code) { return canSee_(user, code) && (!district || code === district); };
   var stats = {};
   allocs.forEach(function (a) {
@@ -2851,52 +2982,10 @@ function computeInstitutions_(district, user) {
   var contracts = contracts_();
   var files = employeeFiles_();
   var reasons = targetReasons_();
-  var groupsByRef = {}, paperByRef = {};
-  var appGroups = emptyGroups_(), appByDistrict = {}, appChannel = { online: 0, captured: 0 };
-
-  var values = readRows_(getSheet_(), ['Reference', 'SouthAfricanID', 'DateOfBirth', 'Gender', 'DisabilityStatus',
-    'District', 'NearestFacility', 'Channel']);
-  var col = {};
-  HEADERS.forEach(function (h, i) { col[h] = i; });
   var now = new Date();
-  var other = {};
-  var applicationsTotal = 0;
-  values.forEach(function (row) {
-    var targets = match.all(row[col.NearestFacility], row[col.District]);
-    var counted = false;
-    var g = targetGroups_(row, col, now);
-    var ref = String(row[col.Reference]);
-    var paper = row[col.Channel] === 'Captured';
-    if (sel[ref]) { groupsByRef[ref] = g; paperByRef[ref] = paper; }
-    targets.forEach(function (a) {
-      if (!stats[a.id]) return;
-      counted = true;
-      var st = stats[a.id];
-      st.applications++;
-      if (drawnFor_(a, row[col.NearestFacility])) st.drawn++;
-      if (paper) st.captured++; else st.online++;
-      if (g.women) st.women++;
-      if (g.pwd) st.disabled++;
-      if (g.youth) st.youth++;
-    });
-    var code = districtCode_(row[col.District]);
-    if (counted || (!targets.length && inScope(code))) {
-      addGroups_(appGroups, g);
-      if (row[col.Channel] === 'Captured') appChannel.captured++; else appChannel.online++;
-      var dn = displayDistrict_(code) || 'Not recorded';
-      addGroups_(appByDistrict[dn] = appByDistrict[dn] || emptyGroups_(), g);
-    }
-    if (counted) applicationsTotal++;
-    if (!targets.length) {
-      if (!inScope(code)) return;
-      var f = String(row[col.NearestFacility] || '').trim() || 'Not recorded';
-      var k = code + '|' + f;
-      other[k] = other[k] || { district: displayDistrict_(code), facility: f, applications: 0, online: 0, captured: 0 };
-      other[k].applications++;
-      if (row[col.Channel] === 'Captured') other[k].captured++; else other[k].online++;
-      applicationsTotal++;
-    }
-  });
+  var figures = applicationFigures_(allocs);
+  Object.keys(stats).forEach(function (id) { Object.assign(stats[id], figures.inst[id] || {}); });
+  var f = figures.scopes[district || 'all'] || emptyScope_();
 
   Object.keys(sel).forEach(function (ref) {
     var s = sel[ref], st = stats[s.institution];
@@ -2918,9 +3007,10 @@ function computeInstitutions_(district, user) {
     }
     if (SEL_ACTIVE[s.status]) {
       st.active++;
-      if (paperByRef[ref]) st.activeCaptured++; else if (paperByRef[ref] === false) st.activeOnline++;
+      var who = figures.person(ref, now);
+      if (who) { if (who.paper) st.activeCaptured++; else st.activeOnline++; }
       if (docsVerified_(docs[ref])) st.verified++;
-      if (groupsByRef[ref]) addGroups_(st.groups[s.status], groupsByRef[ref]);
+      if (who) addGroups_(st.groups[s.status], who.groups);
     }
   });
 
@@ -2939,20 +3029,19 @@ function computeInstitutions_(district, user) {
     };
   });
   list.sort(function (x, y) { return x.district < y.district ? -1 : x.district > y.district ? 1 : x.name < y.name ? -1 : 1; });
-  var others = Object.keys(other).map(function (k) { return other[k]; })
-    .sort(function (x, y) { return y.applications - x.applications; });
   return {
     ok: true,
     scope: scopeName_(user, district),
     canSelect: !!user.canSelect,
     generated: Utilities.formatDate(now, TIME_ZONE, "d MMMM yyyy 'at' HH:mm"),
     institutions: list,
-    others: others,
-    applicationsTotal: applicationsTotal,
+    others: f.others,
+    applicationsTotal: f.total,
+    applicationsCounted: figures.on,
     targets: TARGETS,
-    applicationGroups: appGroups,
-    applicationGroupsByDistrict: appByDistrict,
-    applicationChannels: appChannel,
+    applicationGroups: f.groups,
+    applicationGroupsByDistrict: f.byDistrict,
+    applicationChannels: f.channel,
     reserved: reservedPosts_().filter(function (r) { return inScope(r.district) && !r.allocatedTo; }).map(function (r) {
       return { district: displayDistrict_(r.district), posts: r.posts, removed: r.removed, sameAs: r.sameAs, reason: r.reason,
         allocatedTo: r.allocatedTo, allocatedOn: r.allocatedOn };
@@ -3250,7 +3339,7 @@ function select_(data, user) {
     }
     var stageNow = contractStage_(contracts_()[ref], current);
     if (stageNow && status !== 'Selected') {
-      return bad('This applicant\'s contract stage is "' + stageNow + '". Set the contract stage back to "Not sent" first ' +
+      return bad('This applicant\'s contract stage is "' + stageNow + '". Set it back to "Not sent" on the Appointed tab first ' +
         '(both changes are kept in the Selection History).');
     }
     if (status === 'Selected' && !docsVerified_(documentChecks_()[ref])) {
@@ -3429,6 +3518,109 @@ function contract_(data, user) {
   }
 }
 
+/* ---------- Appointed: everyone Selected, from the contract onwards ---------- */
+
+/**
+ * Everyone Selected in the user's scope, with every step so far (who and
+ * when): shortlisted, documents verified, selected, contract sent, signed,
+ * received back, appointed, and the documents uploaded. The list of
+ * applications is not read for this.
+ */
+function appointed_(data, user) {
+  ensureAllocationTabs_();
+  var district = selectionScope_(data, user);
+  var key = 'appt1:' + dataVersion_() + ':' + ALLOCATIONS_VERSION + ':' + (district || 'all') + ':' + (user.canUpload ? 'U' : '-');
+  var out = cacheGet_(key);
+  if (!out) {
+    out = computeAppointed_(district, user);
+    cachePut_(key, out);
+  }
+  out.canSelect = !!user.canSelect;
+  out.canUpload = !!user.canUpload;
+  return out;
+}
+
+function computeAppointed_(district, user) {
+  var allocs = allocations_(), insts = {};
+  allocs.forEach(function (a) { if (canSee_(user, a.district) && (!district || a.district === district)) insts[a.id] = a; });
+  var sel = selections_(), contracts = contracts_(), files = employeeFiles_(), docs = documentChecks_();
+  var figures = applicationFigures_(allocs), now = new Date();
+  var refs = Object.keys(sel).filter(function (ref) { return sel[ref].status === 'Selected' && insts[sel[ref].institution]; });
+  var steps = {};
+  refs.forEach(function (ref) { steps[ref] = {}; });
+  historySteps_(steps);
+  var rows = refs.map(function (ref) {
+    var s = sel[ref], a = insts[s.institution], who = figures.person(ref, now), d = docs[ref], st = steps[ref];
+    var c = contracts[ref], stage = contractStage_(c, s);
+    if (docsVerified_(d)) st.verified = [d.on, d.by];
+    if (!st.selected) st.selected = [s.on, s.by];
+    // The Contracts tab has the last word on the stage it is at now.
+    var at = { 'Contract sent': 'sent', 'Contract signed': 'signed', Appointed: 'appointed' }[stage];
+    if (at) st[at] = [c.on, c.by];
+    if (!stage) { delete st.sent; delete st.signed; delete st.appointed; }
+    var m = /^EPWP-(\d{4})(\d\d)(\d\d)-/.exec(ref);
+    if (m) st.applied = [m.slice(1).join('-'), who && who.paper ? 'Paper application' : 'Online'];
+    return {
+      ref: ref, name: s.applicant, surname: '', id: s.idNumber, cell: s.cell, alt: s.alt,
+      institution: a.id, institutionName: a.name, district: displayDistrict_(a.district),
+      groups: who ? who.groups : null, steps: st,
+      contract: { stage: stage, by: stage ? c.by : '', on: stage ? c.on : '' },
+      received: received_(files[ref]),
+      files: user.canUpload ? files[ref] || [] : undefined   // bank details: only for those who may see them
+    };
+  });
+  rows.sort(function (x, y) {
+    var p = x.district + '|' + x.institutionName + '|' + x.name, q = y.district + '|' + y.institutionName + '|' + y.name;
+    return p < q ? -1 : p > q ? 1 : 0;
+  });
+  return { ok: true, scope: scopeName_(user, district), generated: Utilities.formatDate(now, TIME_ZONE, "d MMMM yyyy 'at' HH:mm"),
+    supportingKinds: EMP_SUPPORTING, rows: rows };
+}
+
+/** Fills in, from the Selection History, when each step was last taken and by whom: steps[ref].sent = [when, who]. */
+function historySteps_(steps) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SEL_LOG_SHEET);
+  var n = sheet ? sheet.getLastRow() - 1 : 0;
+  if (n < 1) return;
+  var ORDER = ['sent', 'signed', 'appointed'];
+  var AT = { 'Contract: Contract sent': 0, 'Contract: Contract signed': 1, 'Contract: Appointed': 2, 'Contract: not sent': -1 };
+  sheet.getRange(2, 1, n, SEL_LOG_HEADERS.length).getValues().forEach(function (h) {
+    var st = steps[String(h[1]).trim()];
+    if (!st) return;
+    var to = String(h[5] || '');
+    var stamp = [h[0] instanceof Date ? Utilities.formatDate(h[0], TIME_ZONE, 'yyyy-MM-dd HH:mm') : String(h[0] || ''), String(h[7] || '')];
+    if (to === 'Shortlisted') st.shortlisted = stamp;
+    else if (to === 'Selected') st.selected = stamp;
+    else if (AT[to] !== undefined) {
+      ORDER.forEach(function (k, i) { if (i > AT[to]) delete st[k]; });   // set back: the later steps no longer count
+      if (AT[to] >= 0) st[ORDER[AT[to]]] = stamp;
+    }
+  });
+}
+
+/** The details of one Selected person that the contract of employment needs. */
+function contractDetails_(data, user) {
+  var bad = function (message) { return { ok: false, error: 'invalid', message: message }; };
+  ensureAllocationTabs_();
+  var inst = null;
+  allocations_().forEach(function (a) { if (a.id === String(data.institution || '')) inst = a; });
+  var ref = String(data.ref || '').trim(), s = selections_()[ref];
+  if (!inst || !canSee_(user, inst.district) || !s || s.status !== 'Selected' || s.institution !== inst.id) {
+    return bad('That person is not on your list any more. Refresh the page and try again.');
+  }
+  var apps = getSheet_(), last = apps.getLastRow();
+  var refs = last < 2 ? [] : apps.getRange(2, HEADERS.indexOf('Reference') + 1, last - 1, 1).getDisplayValues();
+  for (var i = 0; i < refs.length; i++) {
+    if (refs[i][0] !== ref) continue;
+    var row = apps.getRange(i + 2, 1, 1, HEADERS.length).getValues()[0];
+    var get = function (h) { return String(row[HEADERS.indexOf(h)] || '').replace(/^'/, ''); };
+    return { ok: true, person: { ref: ref, name: get('Name'), surname: get('Surname'), id: get('SouthAfricanID'), gender: get('Gender'),
+      disability: get('DisabilityStatus'), cell: phoneText_(get('CellphoneNumber')), address: get('CurrentAddress'),
+      qualification: get('HighestSchoolLevel'), local: get('LocalMunicipality'), ward: wardOf_(get('MunicipalWardNo')) } };
+  }
+  return bad('Application ' + ref + ' was not found.');
+}
+
 /* ---------- employee documents (contracts, bank details, attendance registers) ---------- */
 
 function withLock_(fn) {
@@ -3492,9 +3684,12 @@ function employeeFiles_() {
 
 /** Which documents of one employee were received: the signed contract, kinds of supporting documents, register months. */
 function received_(list) {
-  var got = { contract: false, supporting: [], bank: false, register: [] };
+  var got = { contract: false, contractOn: '', contractBy: '', supporting: [], bank: false, register: [] };
   (list || []).forEach(function (f) {
-    if (f.kind === 'contract') { got.contract = true; return; }
+    if (f.kind === 'contract') {
+      if (!got.contract) { got.contract = true; got.contractOn = f.on; got.contractBy = f.by; }
+      return;
+    }
     if (got[f.kind].indexOf(f.detail) === -1) got[f.kind].push(f.detail);
     if (f.kind === 'supporting' && /^Bank/.test(f.detail)) got.bank = true;
   });

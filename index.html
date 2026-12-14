@@ -194,7 +194,7 @@ fieldset.group > legend b { display: grid; place-items: center; width: 28px; hei
 .staff-nav nav a { color: var(--white); text-decoration: none; font-weight: 700; padding: 6px 12px; border-radius: 999px; }
 .staff-nav nav a[aria-current="page"] { background: var(--green-700); }
 .staff-nav button { margin-left: auto; font: inherit; font-weight: 700; font-size: 14px; color: var(--green-900); background: var(--yellow); border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer; }
-.list-wrap { max-width: 1440px; }
+.list-wrap, .staff-nav > .wrap { max-width: 1440px; }
 .filters { margin-top: 20px; display: grid; gap: 12px; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .filters .btn { min-height: 50px; }
 .summary { margin: 0; font-weight: 700; color: var(--green-900); }
@@ -438,6 +438,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 .sel-status .edocs form label, .sel-status .edocs > .err, .sel-status .edocs > .ok { margin-top: 8px; }
 .sel-status .edocs input { margin-top: 0; }
 .sel-status .edocs input[type=file] { padding: 5px; max-width: 260px; font-size: 13px; }
+.appt-steps { list-style: none; margin: 0; padding: 0; font-size: 13px; white-space: nowrap; }
+.appt-steps li { padding: 2px 0 2px 22px; position: relative; color: var(--muted); }
+.appt-steps li::before { content: ""; position: absolute; left: 2px; top: 7px; width: 11px; height: 11px; box-sizing: border-box; border: 2px solid var(--muted); border-radius: 50%; }
+.appt-steps li.step-done { color: inherit; font-weight: 600; }
+.appt-steps li.step-done::before { background: var(--green-700); border-color: var(--green-700); }
+.appt-table td { vertical-align: top; }
+.appt-table .sel-status .edocs { min-width: 250px; }
 .sel-status .cstage { margin: 0 0 10px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
 .sel-status .cstage label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
 .sel-status .cstage select.is-Contract-sent { background: var(--yellow-100); font-weight: 700; }
@@ -505,6 +512,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       <a href="#applications" id="nav-list">View applications</a>
       <a href="#dashboard" id="nav-dash">Dashboard</a>
       <a href="#selection" id="nav-sel">Selection</a>
+      <a href="#appointed" id="nav-appt">Appointed</a>
     </nav>
     <button type="button" id="signout-btn">Sign out</button>
   </div>
@@ -908,7 +916,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     <div class="alert" id="sel-alert" role="alert" hidden style="margin-top:14px"></div>
     <p class="sel-note warn" id="sel-readonly" hidden><strong>View only.</strong> Your account can look at the selection lists but cannot change a status or check documents.
       To change statuses, the administrator must set <strong>Selection access</strong> to <strong>Yes</strong> for your username in the Users tab of the Sheet. Then refresh this page.</p>
-    <p class="sel-note" id="sel-uploader" hidden><strong>Employee documents.</strong> Your account can upload documents for everyone with the status Selected: the signed contract, supporting documents (such as proof of bank account) and attendance registers. Use <strong>Upload document</strong> next to the person's name.</p>
+    <p class="sel-note" id="sel-uploader" hidden><strong>Uploading documents?</strong> Go to <a href="#appointed">Appointed</a>: signed contracts, bank confirmations and attendance registers are uploaded there.</p>
 
     <section id="sel-overview">
       <div class="filters sel-filters">
@@ -1054,6 +1062,62 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         <span class="muted" id="sel-page"></span>
       </div>
     </section>
+  </div>
+</main>
+
+<!-- ======================= STAFF: APPOINTED ======================= -->
+<main id="view-appt" hidden>
+  <div class="form-head">
+    <div class="wrap list-wrap">
+      <h1>Appointed</h1>
+      <p id="appt-scope"></p>
+    </div>
+  </div>
+  <div class="wrap list-wrap">
+    <div class="alert" id="appt-alert" role="alert" hidden style="margin-top:14px"></div>
+    <p class="sel-note">From the contract onwards, for the people who were <strong>Selected</strong>: contract sent, contract signed, signed contract received back, appointed, and their documents.
+      People come onto this list when their contract is marked as sent.</p>
+    <div class="filters sel-filters">
+      <div class="field" id="appt-district-wrap" hidden>
+        <label for="appt-district">District</label>
+        <select id="appt-district"><option value="">All districts</option></select>
+      </div>
+      <div class="field">
+        <label for="appt-inst">Institution</label>
+        <select id="appt-inst"><option value="">All institutions</option></select>
+      </div>
+      <button class="btn ghost" type="button" id="appt-export" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
+        <span>Download to Excel</span>
+      </button>
+      <button class="btn ghost" type="button" id="appt-audit" disabled title="PDF report of the whole process, from application to appointment, with every step of every selected person">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
+        <span id="appt-audit-label">Audit report, A to Z (PDF)</span>
+      </button>
+    </div>
+    <div class="kpis" id="appt-kpis"></div>
+    <div class="filters sel-filters">
+      <div class="field">
+        <label for="appt-search">Search</label>
+        <input type="text" id="appt-search" maxlength="80" placeholder="Name, ID number, reference or cellphone" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="appt-show">Show</label>
+        <select id="appt-show"></select>
+      </div>
+    </div>
+    <p class="summary" id="appt-status" aria-live="polite" style="margin-top:14px"></p>
+    <div class="table-wrap">
+      <table class="appt-table">
+        <thead><tr><th>Employee</th><th>Institution</th><th>Steps</th><th>Contract</th><th>Documents</th></tr></thead>
+        <tbody id="appt-body"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <button class="btn ghost" type="button" id="appt-prev">Previous</button>
+      <button class="btn ghost" type="button" id="appt-next">Next</button>
+      <span class="muted" id="appt-page"></span>
+    </div>
   </div>
 </main>
 
@@ -1377,7 +1441,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var listing = hash === '#applications';
     var dashboard = hash === '#dashboard';
     var selecting = hash === '#selection';
-    var staff = capture || listing || dashboard || selecting;
+    var appointing = hash === '#appointed';
+    var staff = capture || listing || dashboard || selecting || appointing;
     var apply = hash === '#apply' || hash === '#register';
     var requesting = hash === '#request-account';
     var s = session();
@@ -1391,15 +1456,18 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     $('view-list').hidden = !(listing && s);
     $('view-dash').hidden = !(dashboard && s);
     $('view-sel').hidden = !(selecting && s);
+    $('view-appt').hidden = !(appointing && s);
     $('staff-nav').hidden = !(staff && s);
     $('nav-capture').setAttribute('aria-current', capture ? 'page' : 'false');
     $('nav-list').setAttribute('aria-current', listing ? 'page' : 'false');
     $('nav-dash').setAttribute('aria-current', dashboard ? 'page' : 'false');
     $('nav-sel').setAttribute('aria-current', selecting ? 'page' : 'false');
+    $('nav-appt').setAttribute('aria-current', appointing ? 'page' : 'false');
     setMode();
     if (listing && s) openList();
     if (dashboard && s) openDash();
     if (selecting && s) openSel();
+    if (appointing && s) openAppt();
     if (isClosed()) markClosed();
 
     // Coming back to the form always shows the form, not an earlier result.
@@ -3028,6 +3096,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       listLoaded = false;
       clearDash();
       clearSel();
+      clearAppt();
       showView();
       if (location.hash === '#capture') $(form.hidden ? 'done' : 'ReceivedDate').focus({ preventScroll: true });
     }).catch(function (err) {
@@ -3065,6 +3134,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     clearList();
     clearDash();
     clearSel();
+    clearAppt();
     showLoginAlert('');
     showView();
   });
@@ -3132,7 +3202,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   var SEL_NEEDS_REASON = { 'Not suitable': 1, 'Withdrawn': 1 };
   var SEL_FIELD = { Shortlisted: 'shortlisted', Selected: 'selected', Reserve: 'reserve', 'Not suitable': 'notSuitable', Withdrawn: 'withdrawn' };
   var selSeq = 0, selData = null, selLoaded = false, selChanged = false;
-  var selInst = null, selOffset = 0, poolSeq = 0, selPoolFilters = {}, selCanChange = false, selSupporting = [];
+  var selInst = null, selOffset = 0, poolSeq = 0, selPoolFilters = {}, selCanChange = false;
 
   function selDistrict() {
     var s = session();
@@ -3155,6 +3225,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       (s.districts || []).forEach(function (d) { $('sel-district').add(new Option(d.name, d.code)); });
     }
     if (!selLoaded || (selChanged && !selInst)) loadSel();
+    else if (apptChangedSince && selInst) loadPool(selOffset);
+    apptChangedSince = false;
   }
 
   function clearSel() {
@@ -3186,7 +3258,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var seq = ++selSeq;
     selAlert('');
     $('sel-export').disabled = true;
-    $('sel-status').textContent = 'Loading... Counting every application takes a few seconds.';
+    $('sel-status').textContent = 'Loading...';
     post({ action: 'institutions', token: s.token, district: selDistrict() }).then(function (out) {
       if (seq !== selSeq) return;
       if (out && out.error === 'auth') return sessionEnded();
@@ -3247,22 +3319,6 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     for (var k = CONTRACT_STAGES.length - 1; k >= 0; k--) { run += at[CONTRACT_STAGES[k]]; reached[CONTRACT_STAGES[k]] = run; }
     return { at: at, reached: reached };
   }
-  function contractKpis(kp, list, selected) {
-    if (!list.length) return;   // backend without contract stages yet
-    var c = contractCounts(list);
-    var row = document.createElement('div');
-    row.className = 'kpis contract-kpis';
-    row.setAttribute('aria-label', 'Contracts of the selected candidates');
-    kp.appendChild(row);
-    kp = row;
-    kp.appendChild(kpi('1. Contract sent', num(c.reached['Contract sent']) + ' of ' + num(selected),
-      num(Math.max(0, selected - c.reached['Contract sent'])) + ' selected still to be sent a contract'));
-    kp.appendChild(kpi('2. Contract signed', num(c.reached['Contract signed']),
-      num(c.at['Contract sent']) + ' sent and waiting for signature'));
-    kp.appendChild(kpi('3. Appointed', num(c.reached.Appointed),
-      num(c.at['Contract signed']) + ' signed and waiting for appointment'));
-  }
-
   // Documents received from the selected employees, as uploaded: people, not files.
   function receivedCounts(list) {
     var t = { contract: 0, toAppoint: 0, supporting: 0, bank: 0, register: 0, months: {}, by: {} };
@@ -3282,38 +3338,6 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var m = Object.keys(c.months).sort().pop();
     return m ? monthName(m) + ': ' + num(c.months[m]) + ' received' : 'None received yet';
   }
-  function receivedKpis(kp, list, selected) {
-    if (!list.length) return;   // backend without these counts yet
-    var c = receivedCounts(list);
-    var row = document.createElement('div');
-    row.className = 'kpis contract-kpis';
-    row.setAttribute('aria-label', 'Documents received from the selected candidates');
-    kp.appendChild(row);
-    row.appendChild(kpi('Signed contracts returned', num(c.contract) + ' of ' + num(selected),
-      'Confirms the appointment' + (c.toAppoint ? '. ' + num(c.toAppoint) + ' not yet marked Appointed' : '')));
-    row.appendChild(kpi('Supporting documents submitted', num(c.supporting) + ' of ' + num(selected),
-      num(c.bank) + ' with bank confirmation or statement'));
-    row.appendChild(kpi('Attendance registers received', num(c.register) + ' of ' + num(selected), latestMonth(c)));
-  }
-  // Keeps the counts of the open institution right after an upload, without loading everything again.
-  function countReceived(r, f) {
-    var x = selInst.received, got = r.received;
-    if (!x || !got) return;
-    if (f.kind === 'contract') {
-      if (!got.contract) { x.contract++; if (r.contract.stage !== 'Appointed') x.toAppoint++; }
-      got.contract = true;
-    } else if (got[f.kind].indexOf(f.detail) === -1) {
-      if (!got[f.kind].length) x[f.kind]++;
-      got[f.kind].push(f.detail);
-      if (f.kind === 'register') x.months[f.detail] = (x.months[f.detail] || 0) + 1;
-      else if (/^Bank/.test(f.detail) && !got.bank) { got.bank = true; x.bank++; }
-    }
-    var u = x.by[f.by] = x.by[f.by] || { contract: 0, supporting: 0, register: 0 };
-    u[f.kind]++;
-    selChanged = true;
-    renderInstHead();
-  }
-
   function renderSel() {
     var out = selData;
     if (!out) return;
@@ -3344,8 +3368,6 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       'At least ' + num(sp.sl.youth) + ' youth, ' + num(sp.sl.women) + ' women, ' + num(sp.sl.pwd) + ' with a disability'));
     kp.appendChild(kpi('Selected', num(selected), pct(selected, posts) + ' of the posts'));
     kp.appendChild(kpi('Still open', num(sum(out.institutions, 'open')), num(sum(out.institutions, 'reserve')) + ' on reserve'));
-    contractKpis(kp, out.institutions.filter(function (i) { return i.contracts; }), selected);
-    receivedKpis(kp, out.institutions.filter(function (i) { return i.received; }), selected);
     $('sel-status').textContent = find ? list.length + ' of ' + out.institutions.length + ' institutions match "' + $('sel-find').value.trim() + '".' : '';
     renderScopeTargets(out, posts + kept);
 
@@ -3475,6 +3497,360 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     });
     $('sel-export').disabled = !out.institutions.length;
     $('sel-audit').disabled = !out.institutions.length;
+  }
+
+  /* ---------- Appointed: from the contract onwards ---------- */
+  // One list of everyone Selected, with every step so far. The server does not
+  // read the applications for it; filters and counts are worked out here.
+  var apptData = null, apptSeq = 0, apptOffset = 0, apptFocus = '', apptChangedSince = false;
+  var APPT_PAGE = 25;
+  var APPT_STEPS = [['applied', 'Applied'], ['shortlisted', 'Shortlisted'], ['verified', 'ID and results verified'], ['selected', 'Selected'],
+    ['sent', 'Contract sent'], ['signed', 'Contract signed'], ['returned', 'Signed contract received back'], ['appointed', 'Appointed']];
+  var EARLY = { shortlisted: true, verified: true };   // steps before Selected: these can be missing, not still to come
+  var APPT_OLD = 'Appointed is not switched on yet. The administrator must update the Apps Script (Deploy > Manage deployments > New version).';
+
+  function receivedOf(files) {
+    var got = { contract: false, contractOn: '', contractBy: '', supporting: [], bank: false, register: [] };
+    files.forEach(function (f) {
+      if (f.kind === 'contract') {
+        if (!got.contract) { got.contract = true; got.contractOn = f.on; got.contractBy = f.by; }
+        return;
+      }
+      if (got[f.kind].indexOf(f.detail) === -1) got[f.kind].push(f.detail);
+      if (f.kind === 'supporting' && /^Bank/.test(f.detail)) got.bank = true;
+    });
+    got.register.sort();
+    return got;
+  }
+  /** Has this step been taken? Someone appointed was also sent a contract and signed it. */
+  function stepDone(r, k) {
+    var at = { sent: 0, signed: 1, appointed: 2 }[k];
+    if (at !== undefined) return CONTRACT_STAGES.indexOf(r.contract.stage) >= at;
+    if (k === 'applied' || k === 'selected') return true;   // everyone on this list
+    return k === 'returned' ? r.received.contract : !!r.steps[k];
+  }
+  function stepInfo(r, k) {
+    return k === 'returned' ? [r.received.contractOn, r.received.contractBy] : r.steps[k] || ['', ''];
+  }
+  // "2026-12-14 13:26" as "14 Dec 2026"
+  function shortDay(when, noYear) {
+    var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(when || '');
+    if (!m) return '';
+    return Number(m[3]) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1] +
+      (noYear ? '' : ' ' + m[1]);
+  }
+  function hasContract(r) {
+    return !!r.contract.stage || r.received.contract || r.received.supporting.length > 0 || r.received.register.length > 0;
+  }
+  var APPT_SHOW = [
+    ['', 'Everyone with a contract', hasContract],
+    ['unsent', 'Selected, contract not sent yet', function (r) { return !r.contract.stage; }],
+    ['sent', 'Waiting for signature', function (r) { return r.contract.stage === 'Contract sent'; }],
+    ['noreturn', 'Signed contract not received back', function (r) { return !!r.contract.stage && !r.received.contract; }],
+    ['toappoint', 'Received back, not marked Appointed', function (r) { return r.received.contract && r.contract.stage !== 'Appointed'; }],
+    ['appointed', 'Appointed', function (r) { return r.contract.stage === 'Appointed'; }],
+    ['nobank', 'No proof of bank account', function (r) { return hasContract(r) && !r.received.bank; }],
+    ['noregister', 'No attendance register', function (r) { return hasContract(r) && !r.received.register.length; }],
+    ['all', 'Everyone selected', function () { return true; }]
+  ];
+
+  function apptDistrict() {
+    var s = session();
+    return s && !s.provincial ? s.districtCode : $('appt-district').value;
+  }
+  function apptAlert(msg) {
+    $('appt-alert').textContent = msg || '';
+    $('appt-alert').hidden = !msg;
+  }
+  function openAppt() {
+    var s = session(), provincial = !!(s && s.provincial);
+    $('appt-district-wrap').hidden = !provincial;
+    if (provincial && $('appt-district').options.length === 1) {
+      (s.districts || []).forEach(function (d) { $('appt-district').add(new Option(d.name, d.code)); });
+    }
+    if (apptFocus) {   // "Open in Appointed" next to someone on the Selection screen
+      $('appt-district').value = '';
+      $('appt-inst').value = '';
+      $('appt-show').value = '';
+      $('appt-search').value = apptFocus;
+      apptFocus = '';
+      apptOffset = 0;
+    }
+    loadAppt();
+  }
+  function clearAppt() {
+    apptData = null;
+    apptSeq++;
+    apptOffset = 0;
+    apptChangedSince = false;
+    ['appt-body', 'appt-kpis', 'appt-show'].forEach(function (id) { $(id).innerHTML = ''; });
+    ['appt-scope', 'appt-status', 'appt-page'].forEach(function (id) { $(id).textContent = ''; });
+    $('appt-search').value = '';
+    $('appt-export').disabled = $('appt-audit').disabled = true;
+    [$('appt-district'), $('appt-inst')].forEach(function (el) { while (el.options.length > 1) el.remove(1); });
+    apptAlert('');
+  }
+  function loadAppt() {
+    var s = session();
+    if (!s) return sessionEnded();
+    var seq = ++apptSeq;
+    apptAlert('');
+    $('appt-status').textContent = 'Loading...';
+    post({ action: 'appointed', token: s.token, district: apptDistrict() }).then(function (out) {
+      if (seq !== apptSeq) return;
+      if (out && out.error === 'auth') return sessionEnded();
+      if (!out || !out.ok || !out.rows) {
+        $('appt-status').textContent = '';
+        apptAlert(!out || out.error === 'invalid' || out.error === 'closed' ? APPT_OLD : out.message);
+        return;
+      }
+      apptData = out;
+      renderAppt();
+    }).catch(function () {
+      if (seq !== apptSeq) return;
+      $('appt-status').textContent = '';
+      apptAlert('The list could not be loaded. Check your internet connection and try again.');
+    });
+  }
+
+  /** The people of the chosen institution (or all of them), before Search and Show. */
+  function apptScope(rows) {
+    var inst = $('appt-inst').value;
+    return inst ? rows.filter(function (r) { return r.institution === inst; }) : rows;
+  }
+  function apptSearch(rows) {
+    var words = $('appt-search').value.toLowerCase().split(/\s+/).filter(String);
+    return rows.filter(function (r) {
+      var text = [r.ref, r.name, r.id, r.cell, r.alt].join(' ').toLowerCase();
+      return words.every(function (w) { return text.indexOf(w) !== -1; });
+    });
+  }
+  function apptShown() {
+    var show = APPT_SHOW.filter(function (x) { return x[0] === $('appt-show').value; })[0] || APPT_SHOW[0];
+    return apptSearch(apptScope(apptData.rows)).filter(show[2]);
+  }
+
+  function renderAppt() {
+    $('appt-scope').textContent = 'Showing: ' + apptData.scope + '. Figures of ' + apptData.generated + '.';
+    var pick = $('appt-inst'), keep = pick.value, seen = {};
+    while (pick.options.length > 1) pick.remove(1);
+    apptData.rows.forEach(function (r) { seen[r.institution] = [r.institutionName, (seen[r.institution] || [0, 0])[1] + 1]; });
+    Object.keys(seen).forEach(function (id) { pick.add(new Option(seen[id][0] + ' (' + num(seen[id][1]) + ')', id)); });
+    pick.value = seen[keep] ? keep : '';
+    $('appt-export').disabled = $('appt-audit').disabled = !apptData.rows.length;
+    renderApptCards();
+    renderApptRows();
+  }
+
+  function renderApptCards() {
+    var rows = apptScope(apptData.rows), n = rows.length;
+    var count = function (f) { return rows.filter(f).length; };
+    var sent = count(function (r) { return stepDone(r, 'sent'); }), signed = count(function (r) { return stepDone(r, 'signed'); });
+    var back = count(function (r) { return r.received.contract; }), appointed = count(function (r) { return stepDone(r, 'appointed'); });
+    var toAppoint = count(function (r) { return r.received.contract && r.contract.stage !== 'Appointed'; });
+    var months = {};
+    rows.forEach(function (r) { r.received.register.forEach(function (m) { months[m] = (months[m] || 0) + 1; }); });
+    var of = ' of ' + num(n);
+    var row = document.createElement('div');
+    row.className = 'kpis contract-kpis';
+    row.appendChild(kpi('1. Contract sent', num(sent) + of, num(n - sent) + ' selected, contract not sent yet'));
+    row.appendChild(kpi('2. Contract signed', num(signed) + of, num(sent - signed) + ' sent and waiting for signature'));
+    row.appendChild(kpi('3. Signed contract received back', num(back) + of, 'Uploaded here; confirms the appointment'));
+    row.appendChild(kpi('4. Appointed', num(appointed) + of, toAppoint ? num(toAppoint) + ' received back, not marked Appointed yet' : 'Marked by a staff member'));
+    row.appendChild(kpi('5. Supporting documents', num(count(function (r) { return r.received.supporting.length; })) + of,
+      num(count(function (r) { return r.received.bank; })) + ' with bank confirmation or statement'));
+    row.appendChild(kpi('6. Attendance registers', num(count(function (r) { return r.received.register.length; })) + of, latestMonth({ months: months })));
+    $('appt-kpis').innerHTML = '';
+    $('appt-kpis').appendChild(row);
+    var show = $('appt-show'), keep = show.value;
+    show.innerHTML = '';
+    APPT_SHOW.forEach(function (x) { show.add(new Option(x[1] + ' (' + num(count(x[2])) + ')', x[0])); });
+    show.value = keep;
+  }
+
+  function renderApptRows() {
+    var list = apptShown(), body = $('appt-body');
+    if (apptOffset >= list.length) apptOffset = 0;
+    var page = list.slice(apptOffset, apptOffset + APPT_PAGE);
+    body.innerHTML = '';
+    $('appt-status').textContent = num(list.length) + (list.length === 1 ? ' person' : ' people') + ' on the list.';
+    if (!list.length) {
+      var tr = document.createElement('tr'), td = document.createElement('td');
+      td.colSpan = 5;
+      td.className = 'empty';
+      var others = apptSearch(apptScope(apptData.rows)).length;
+      td.textContent = !apptData.rows.length ? 'Nobody has been selected yet.' : 'Nobody matches.';
+      if (others) {
+        td.textContent = 'Nobody matches under this choice of Show, but ' + num(others) + ' selected ' + (others === 1 ? 'person does. ' : 'people do. ');
+        var a = document.createElement('a');
+        a.href = '#';
+        a.textContent = 'Show everyone selected';
+        a.addEventListener('click', function (e) { e.preventDefault(); $('appt-show').value = 'all'; renderApptRows(); });
+        td.appendChild(a);
+      }
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+    page.forEach(function (r) { body.appendChild(apptRow(r)); });
+    $('appt-page').textContent = list.length ? num(apptOffset + 1) + ' to ' + num(apptOffset + page.length) + ' of ' + num(list.length) : '';
+    $('appt-prev').disabled = apptOffset === 0;
+    $('appt-next').disabled = apptOffset + page.length >= list.length;
+  }
+
+  function apptRow(r) {
+    var tr = document.createElement('tr');
+    var who = addCell(tr, r.name, 'ID ' + r.id, true);
+    [r.cell ? 'Cell ' + r.cell : '', r.ref].filter(String).forEach(function (t) {
+      var d = document.createElement('div');
+      d.className = 'muted';
+      d.textContent = t;
+      who.appendChild(d);
+    });
+    addCell(tr, r.institutionName, r.district);
+    var steps = document.createElement('td');
+    tr.appendChild(steps);
+    r.drawSteps = function () {
+      var ul = document.createElement('ul');
+      ul.className = 'appt-steps';
+      APPT_STEPS.forEach(function (x) {
+        var li = document.createElement('li'), done = stepDone(r, x[0]), info = stepInfo(r, x[0]);
+        li.className = done ? 'step-done' : '';
+        li.textContent = x[1] + (done && info[0] ? ': ' + shortDay(info[0]) : done ? '' : EARLY[x[0]] ? ': not recorded' : ': not yet');
+        if (done && info[0]) li.title = info[0] + (info[1] ? ', ' + info[1].replace(/ \(.*\)$/, '') : '');
+        ul.appendChild(li);
+      });
+      steps.innerHTML = '';
+      steps.appendChild(ul);
+    };
+    r.drawSteps();
+    var contract = document.createElement('td');
+    contract.className = 'sel-status';
+    contract.appendChild(originalContract(r));
+    contract.appendChild(contractStage(r));
+    tr.appendChild(contract);
+    var docs = document.createElement('td');
+    docs.className = 'sel-status';
+    if (r.files) {
+      docs.appendChild(employeeDocs(r));
+    } else {
+      docs.textContent = 'Signed contract: ' + (r.received.contract ? 'received' : 'not yet') + '. Supporting: ' +
+        (r.received.supporting.join(', ') || 'none yet') + '. Registers: ' + (r.received.register.map(monthName).join(', ') || 'none yet') + '.';
+    }
+    tr.appendChild(docs);
+    return tr;
+  }
+
+  /** After a stage or an upload: the steps and the cards, without closing an open upload form. */
+  function apptChanged(r) {
+    selChanged = true;
+    apptChangedSince = true;
+    if (r.drawSteps) r.drawSteps();
+    if (apptData && apptData.rows.indexOf(r) !== -1) renderApptCards();
+  }
+
+  // The contract as it was sent: address and qualification are fetched when it is opened.
+  function originalContract(r) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn contract-btn';
+    b.textContent = 'Original contract';
+    b.title = 'Open the EPWP contract of employment for ' + r.name + ', filled in, to print';
+    b.setAttribute('aria-label', 'Original contract of ' + r.name);
+    b.addEventListener('click', function () {
+      var s = session();
+      if (!s) return sessionEnded();
+      var win = window.open('', '_blank');   // in the click, so the browser does not block it
+      if (!win) { window.alert('The contract could not be opened. Allow pop-ups for this site and try again.'); return; }
+      var say = function (t) { if (!win.closed) win.document.body.textContent = t; };
+      say('Opening the contract...');
+      post({ action: 'contract-details', token: s.token, institution: r.institution, ref: r.ref }).then(function (out) {
+        if (out && out.error === 'auth') { win.close(); return sessionEnded(); }
+        if (!out || !out.ok) return say((out && out.message) || 'The contract could not be opened. Please try again.');
+        var html = EPWPContract.build(out.person, { name: r.institutionName, district: r.district }, location.href);
+        var url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+        win.location.href = url;
+        setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      }).catch(function () { say('The contract could not be opened. Check your internet connection and try again.'); });
+    });
+    return b;
+  }
+
+  /* Excel: one line per person with every step, and the totals per institution. */
+  function exportAppt() {
+    var rows = apptShown();
+    if (!rows.length) { apptAlert('There is nobody on the list to download.'); return; }
+    apptAlert('');
+    var clean = function (by) { return (by || '').replace(/ \(.*\)$/, ''); };
+    var yes = function (v) { return v ? 'Yes' : 'No'; };
+    var headers = ['Reference', 'Employee', 'ID number', 'Cellphone', 'Alternative number', 'District', 'Institution',
+      'Youth (18 to 35)', 'Woman', 'Person with a disability', 'How applied', 'Contract stage'];
+    APPT_STEPS.forEach(function (x) { headers.push(x[1]); if (x[0] !== 'applied') headers.push(x[1] + ': by'); });
+    headers.push('Bank account confirmation', 'Bank statement', 'Other document', 'Attendance registers (months)', 'Number of registers');
+    var out = rows.map(function (r) {
+      var g = r.groups || {}, line = [r.ref, r.name, r.id, r.cell, r.alt, r.district, r.institutionName, yes(g.youth), yes(g.women), yes(g.pwd),
+        stepInfo(r, 'applied')[1], r.contract.stage || 'Not sent'];
+      APPT_STEPS.forEach(function (x) {
+        var done = stepDone(r, x[0]), info = stepInfo(r, x[0]);
+        line.push(done ? info[0] || 'Yes (no date)' : EARLY[x[0]] ? 'Not recorded' : 'Not yet');
+        if (x[0] !== 'applied') line.push(done ? clean(info[1]) : '');
+      });
+      return line.concat(['Bank account confirmation', 'Bank statement', 'Other document'].map(function (d) { return yes(r.received.supporting.indexOf(d) !== -1); }),
+        [r.received.register.map(monthName).join(', '), String(r.received.register.length)]);
+    });
+    var by = {}, scope = apptScope(apptData.rows);
+    scope.forEach(function (r) {
+      var t = by[r.institution] = by[r.institution] || [r.district, r.institutionName, 0, 0, 0, 0, 0, 0, 0, 0];
+      [true, stepDone(r, 'sent'), stepDone(r, 'signed'), r.received.contract, stepDone(r, 'appointed'), r.received.supporting.length,
+        r.received.bank, r.received.register.length].forEach(function (v, k) { if (v) t[k + 2]++; });
+    });
+    var totals = Object.keys(by).map(function (k) { return by[k].map(String); });
+    var name = $('appt-inst').value ? scope[0].institutionName : apptData.scope;
+    downloadBlob(buildXlsx({
+      sheet: 'Appointed', title: 'EPWP appointed: ' + name, scope: name, headers: headers, rows: out,
+      after: [{ sheet: 'Institutions', headers: ['District', 'Institution', 'Selected', 'Contract sent', 'Contract signed', 'Signed contract received back',
+        'Appointed', 'Supporting documents', 'Proof of bank account', 'Attendance registers'], rows: totals, numeric: [0, 0, 1, 1, 1, 1, 1, 1, 1, 1] }]
+    }), 'EPWP_Appointed_' + fileSafe(name) + '_' + todayIso() + '.xlsx');
+  }
+
+  /* PDF: the audit report of the whole process, with every step of every selected person. */
+  function auditAppt() {
+    var s = session();
+    if (!s) return sessionEnded();
+    var btn = $('appt-audit'), inst = $('appt-inst').value, district = apptDistrict();
+    btn.disabled = true;
+    $('appt-audit-label').textContent = 'Preparing PDF...';
+    apptAlert('');
+    Promise.all([post({ action: 'institutions', token: s.token, district: district }), post({ action: 'appointed', token: s.token, district: district }),
+      auditLogos(), loadPeople(inst ? { institution: inst } : { district: district }),
+      inst ? post({ action: 'pool', token: s.token, institution: inst, all: true, decided: true }) : null]).then(function (res) {
+      var out = res[0], staff = res[1], logo = res[2], who = s.name + ' (' + s.username + ')';
+      var bad = [out, staff, res[4]].filter(function (x) { return x && !x.ok; })[0];
+      if (bad && bad.error === 'auth') return sessionEnded();
+      if (bad) return apptAlert(bad.message || 'The audit report could not be made.');
+      if (!inst) return saveAuditPdf(buildScopeAudit(out, logo, who, res[3], staff.rows), logo, out.scope + ' A to Z');
+      var i = out.institutions.filter(function (x) { return x.id === inst; })[0];
+      var mine = staff.rows.filter(function (r) { return r.institution === inst; });
+      saveAuditPdf(buildInstitutionAudit(i, res[4].rows, logo, who, out.generated, res[3], mine), logo, i.name + ' A to Z');
+    }).catch(function (err) {
+      console.error(err);
+      apptAlert('The audit report could not be made. Please try again.');
+    }).then(function () {
+      btn.disabled = false;
+      $('appt-audit-label').textContent = 'Audit report, A to Z (PDF)';
+    });
+  }
+  function staffSection(r, heading, rows, single) {
+    r.heading(heading, 'The date of each step for everyone selected. Appl.: application received. Short.: shortlisted. Check: ID document and proof of results verified. ' +
+      'Sel.: selected. Sent and Signed: contract of employment. Back: signed contract received back. Appt.: marked as appointed. Bank: proof of bank account. ' +
+      'Reg.: months of attendance registers. A dash: not yet, or not recorded. Yes: done, but no date was recorded.');
+    var keys = APPT_STEPS.map(function (x) { return x[0]; });
+    var cols = [['Employee', 20], [single ? 'ID number' : 'Institution', 17]].concat(['Appl.', 'Short.', 'Check', 'Sel.', 'Sent', 'Signed', 'Back', 'Appt.']
+      .map(function (h) { return [h, 6.6]; }), [['Bank', 5.4], ['Reg.', 4.8, 'right']]);
+    r.table(cols, rows.map(function (x) {
+      return [x.name, single ? x.id : x.institutionName].concat(keys.map(function (k) {
+        return stepDone(x, k) ? shortDay(stepInfo(x, k)[0], true) || 'Yes' : '-';
+      }), [x.received.bank ? 'Yes' : '-', num(x.received.register.length)]);
+    }), function (ri, ci, v) { return ci < 2 ? null : v === '-' ? '#b26a00' : ci === 9 ? '#0a6b3d' : null; });
   }
 
   /* ---------- EPWP national targets ---------- */
@@ -4144,8 +4520,6 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       kp.appendChild(kpi('Documents verified', num(i.verified) + ' of ' + num(i.active),
         'Shortlisted, reserve and selected with both documents verified'));
     }
-    contractKpis(kp, i.contracts ? [i] : [], i.selected);
-    receivedKpis(kp, i.received ? [i] : [], i.selected);
     var warn = $('sel-inst-warn');
     var shared = i.sharesWith && i.sharesWith.length ? i.sharesWith.join(', ') : '';
     var msg = '';
@@ -4247,7 +4621,6 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         selCanChange = !!out.canSelect;
         $('sel-readonly').hidden = selCanChange || !!out.canUpload;
         $('sel-uploader').hidden = selCanChange || !out.canUpload;
-        selSupporting = out.supportingKinds || [];
         renderPool(out);
         fillPlaceFilters($('sel-local'), $('sel-ward'), out.places);
         fillColumnFilters(out.columns);
@@ -4525,7 +4898,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         a.title = 'Uploaded by ' + f.by.replace(/ \(.*\)$/, '') + ', ' + f.on + '. Opens in a new tab.';
         a.addEventListener('click', function (e) {
           e.preventDefault();
-          openDocument({ action: 'employee-document', institution: selInst.id, ref: r.ref, file: f.id });
+          openDocument({ action: 'employee-document', institution: r.institution, ref: r.ref, file: f.id });
         });
         li.appendChild(a);
       });
@@ -4566,7 +4939,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       detail.hidden = detailLabel.hidden = kind.value === 'contract';
       if (kind.value === 'supporting') {
         detailLabel.textContent = 'Kind of document';
-        selSupporting.forEach(function (t) { detail.add(new Option(t, t)); });
+        (apptData.supportingKinds || []).forEach(function (t) { detail.add(new Option(t, t)); });
       } else if (kind.value === 'register') {
         detailLabel.textContent = 'Month of the register';
         detail.add(new Option('Choose the month', ''));
@@ -4616,7 +4989,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       if (wrong) return say(wrong.name + ' is not a PDF or a photo.', 'err');
       var big = list.filter(function (f) { return isPdf(f) && f.size > MAX_EMP_FILE; })[0];
       if (big) return say(big.name + ' is bigger than 10 MB. Scan it at a lower quality.', 'err');
-      var request = { action: 'employee-upload', token: s.token, institution: selInst.id, ref: r.ref, kind: kind.value,
+      var request = { action: 'employee-upload', token: s.token, institution: r.institution, ref: r.ref, kind: kind.value,
         detail: kind.value === 'contract' ? '' : detail.value };
       var controls = [kind, detail, input, send, cancel];
       if (note) note.remove();
@@ -4646,7 +5019,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             if (out && out.error === 'auth') return sessionEnded();
             if (!out || !out.ok) return finish(f.name + ': ' + ((out && out.message) || 'not uploaded. Try again.'));
             r.files.push(out.file);
-            countReceived(r, out.file);
+            r.received = receivedOf(r.files);
+            apptChanged(r);
             done++;
             next();
           }, function () { finish(f.name + ': no answer from the system. Refresh the list to see if it was saved before trying again.'); });
@@ -4673,6 +5047,52 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     return b;
   }
 
+  // Selection ends when the contract is sent; from there the person is followed on the Appointed tab.
+  function contractSent(r) {
+    var box = document.createElement('div');
+    box.className = 'cstage';
+    var stage = r.contract.stage;
+    var label = document.createElement('label');
+    label.textContent = 'Contract of employment';
+    box.appendChild(label);
+    if (stage || !selCanChange) box.appendChild(chip(stage || 'Not sent', stage ? stage.replace(/ /g, '-') : ''));
+    if (stage) {
+      var go = document.createElement('div');
+      var link = document.createElement('a');
+      link.href = '#appointed';
+      link.textContent = 'Open in Appointed';
+      link.addEventListener('click', function () { apptFocus = r.ref; });
+      go.appendChild(link);
+      box.appendChild(go);
+    } else if (selCanChange) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn green';
+      b.textContent = 'Mark as sent';
+      b.setAttribute('aria-label', 'Mark the contract of ' + r.name + ' ' + r.surname + ' as sent');
+      var msg = document.createElement('div');
+      msg.setAttribute('role', 'status');
+      b.addEventListener('click', function () {
+        var s = session();
+        if (!s) return sessionEnded();
+        b.disabled = true;
+        msg.className = 'muted';
+        msg.textContent = 'Saving...';
+        var failed = function (text) { b.disabled = false; msg.className = 'err'; msg.textContent = text; };
+        post({ action: 'contract', token: s.token, institution: selInst.id, ref: r.ref, stage: 'Contract sent' }).then(function (out) {
+          if (out && out.error === 'auth') return sessionEnded();
+          if (!out || !out.ok) return failed((out && out.message) || 'Not saved. Try again.');
+          r.contract = { stage: 'Contract sent', by: out.by || '', on: out.on || '' };
+          selChanged = true;
+          box.replaceWith(contractSent(r));
+        }).catch(function () { failed('Not saved. Check your internet connection and try again.'); });
+      });
+      box.appendChild(b);
+      box.appendChild(msg);
+    }
+    return box;
+  }
+
   // How far the contract of a Selected candidate has got: Not sent, Contract sent, Contract signed, Appointed.
   function contractStage(r) {
     var box = document.createElement('div');
@@ -4688,7 +5108,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var label = document.createElement('label');
     label.textContent = 'Contract stage';
     box.appendChild(label);
-    if (!selCanChange) {
+    if (!apptData.canSelect) {
       box.appendChild(chip(here || 'Not sent', here ? here.replace(/ /g, '-') : ''));
       var m0 = who();
       if (m0) box.appendChild(m0);
@@ -4699,7 +5119,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     label.htmlFor = sel.id;
     sel.setAttribute('aria-label', 'Contract stage of ' + r.name + ' ' + r.surname);
     sel.add(new Option('Not sent', ''));
-    CONTRACT_STAGES.forEach(function (st, k) { sel.add(new Option((k + 1) + '. ' + st, st)); });
+    CONTRACT_STAGES.forEach(function (st) { sel.add(new Option(st, st)); });
     sel.value = here;
     sel.className = here ? 'is-' + here.replace(/ /g, '-') : '';
     var row = document.createElement('div');
@@ -4719,7 +5139,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       var stage = sel.value;
       save.disabled = true;
       save.textContent = 'Saving...';
-      post({ action: 'contract', token: s.token, institution: selInst.id, ref: r.ref, stage: stage })
+      post({ action: 'contract', token: s.token, institution: r.institution, ref: r.ref, stage: stage })
         .then(function (out) {
           if (out && out.error === 'auth') return sessionEnded();
           if (!out || !out.ok) {
@@ -4729,15 +5149,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             msg.textContent = (out && out.message) || 'Not saved. Try again.';
             return;
           }
-          var cs = selInst.contracts;
-          if (here && cs[here]) cs[here]--;
-          if (stage) cs[stage] = (cs[stage] || 0) + 1;
-          if (selInst.received && r.received && r.received.contract) {
-            selInst.received.toAppoint += (here === 'Appointed' ? 1 : 0) - (stage === 'Appointed' ? 1 : 0);
-          }
-          selChanged = true;
           r.contract = { stage: stage, by: stage ? out.by || '' : '', on: stage ? out.on || '' : '' };
-          renderInstHead();
+          var at = CONTRACT_STAGES.indexOf(stage);
+          ['sent', 'signed', 'appointed'].forEach(function (k, n) {
+            if (n > at) delete r.steps[k];
+            else if (n === at) r.steps[k] = [r.contract.on, r.contract.by];
+          });
+          apptChanged(r);
           var fresh = contractStage(r);
           box.replaceWith(fresh);
           var ok = document.createElement('div');
@@ -4764,9 +5182,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     td.innerHTML = '';
     var here = r.elsewhere ? '' : r.status;
     if (here === 'Selected') {
-      if (r.files) td.appendChild(employeeDocs(r));   // only sent to users who may upload
       td.appendChild(contractButton(r));
-      if (r.contract && selInst.contracts) td.appendChild(contractStage(r));
+      if (r.contract) td.appendChild(contractSent(r));
     }
     if (r.elsewhere) {
       var already = { Selected: 'Already selected at ', Reserve: 'Already on reserve at ', Shortlisted: 'Already shortlisted at ',
@@ -5006,6 +5423,14 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 
   $('sel-district').addEventListener('change', loadSel);
   $('sel-find').addEventListener('input', renderSel);
+  $('appt-district').addEventListener('change', function () { $('appt-inst').value = ''; apptOffset = 0; loadAppt(); });
+  $('appt-inst').addEventListener('change', function () { apptOffset = 0; if (apptData) { renderApptCards(); renderApptRows(); } });
+  $('appt-show').addEventListener('change', function () { apptOffset = 0; if (apptData) renderApptRows(); });
+  $('appt-search').addEventListener('input', function () { apptOffset = 0; if (apptData) renderApptRows(); });
+  $('appt-prev').addEventListener('click', function () { apptOffset = Math.max(0, apptOffset - APPT_PAGE); renderApptRows(); });
+  $('appt-next').addEventListener('click', function () { apptOffset += APPT_PAGE; renderApptRows(); });
+  $('appt-export').addEventListener('click', function () { if (apptData) exportAppt(); });
+  $('appt-audit').addEventListener('click', auditAppt);
   $('sel-export').addEventListener('click', exportSel);
   $('sel-back').addEventListener('click', backToOverview);
   $('sel-pool-form').addEventListener('submit', function (e) { e.preventDefault(); loadPool(0); });
@@ -5474,7 +5899,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   var RECEIVED_AUDIT_NOTE = 'Documents uploaded to the system for candidates who are Selected now. A signed contract returned confirms the appointment. ' +
     'Counts are people, not files; the uploads per staff member are files.';
 
-  function buildScopeAudit(out, logo, who, people) {
+  function buildScopeAudit(out, logo, who, people, staff) {
     var t = targetsOf(out);
     var insts = out.institutions;
     var sum = function (k) { return insts.reduce(function (n, i) { return n + (i[k] || 0); }, 0); };
@@ -5486,7 +5911,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var ch = out.applicationChannels || {};
     var r = auditPdf('EPWP General Worker recruitment: audit report', out.scope, out.generated, who, logo);
 
-    r.heading('1. The process at a glance', 'From posts and applications to selection, for ' + out.scope + '.');
+    r.heading('1. The process at a glance', 'From posts and applications to selection' + (staff ? ' and appointment' : '') + ', for ' + out.scope + '.' +
+      (out.applicationsCounted ? ' Applications counted on ' + out.applicationsCounted + '.' : ''));
     r.kpis([
       ['Posts', num(posts), insts.length + ' institutions' + (kept ? ', ' + kept + ' reserved' : '')],
       ['Applications', num(out.applicationsTotal || 0), (ch.online !== undefined ? num(ch.online) + ' online, ' + num(ch.captured) + ' paper' : '')],
@@ -5632,6 +6058,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       receivedAuditTables(r, withReceived, sum('selected'));
     }
 
+    if (staff && staff.length) staffSection(r, sec++ + '. Every selected person, step by step', staff, false);
+
     var reasons = reasonRows(insts);
     r.heading(sec++ + '. Reasons targets were not met');
     r.table([['District', 13], ['Institution', 17], ['Target', 12], ['Reason', 32], ['Given by', 12], ['On', 14]], reasons);
@@ -5642,7 +6070,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     return r.finish('Eastern Cape Department of Health - EPWP recruitment audit report - ' + out.scope);
   }
 
-  function buildInstitutionAudit(i, decided, logo, who, generated, people) {
+  function buildInstitutionAudit(i, decided, logo, who, generated, people, staff) {
     var t = targetsOf();
     var r = auditPdf('EPWP General Worker recruitment: audit report', i.name + ', ' + i.district, generated, who, logo);
     var g = i.groups || {};
@@ -5711,6 +6139,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         }), function (ri, ci, v) { return ci < 3 ? null : v === 'Not yet' ? '#b26a00' : ci === 3 ? '#0a6b3d' : null; });
       receivedAuditTables(r, i.received ? [i] : [], i.selected);
     }
+    if (staff && staff.length) staffSection(r, ++n + '. Every selected person, step by step', staff, true);
     peopleSection(r, (n + 1) + '. People who worked on the selection', people, true);
 
     controlsSection(r);

@@ -222,18 +222,12 @@ as PDF (`assets/contract.js`):
 Nothing is saved when a contract is opened: the page is made in the browser. If
 the browser blocks it, allow pop-ups for the site.
 
-**Contract stage.** Under the Contract button of every Selected candidate, HR
-records how far the contract has got: *Not sent*, *1. Contract sent*,
-*2. Contract signed* or *3. Appointed* (users with selection access only; others
-see the stage). It is kept in the **Contracts** tab, and every change is in the
-Selection History. Three cards above the list (for the institution, and for the
-whole district or province on the overview) count the contracts at each level:
-*Contract sent* counts everyone who got a contract (also those who have since
-signed or been appointed), out of the number selected; *Contract signed* counts
-those who signed (also those appointed); *Appointed* those appointed. The note
-under each card says how many are waiting at the stage before it. Someone with a
-contract stage cannot be taken off Selected until the stage is set back to
-*Not sent*. The Excel download of an institution has the contract stage too.
+**After the contract.** Under the Contract button of a Selected candidate, HR
+clicks **Mark as sent**. That is where Selection ends: from then on the person is
+followed on the **Appointed** tab (see below), and the Selection screen only shows
+the stage with a link, *Open in Appointed*. Someone with a contract stage cannot
+be taken off Selected until the stage is set back to *Not sent* on the Appointed
+tab. The Excel download of an institution has the contract stage too.
 
 **Institutions with fewer applications than posts.**
 
@@ -620,13 +614,38 @@ Imported rows are saved as *Captured* applications ("Imported by
 then tries to apply online is told they are already captured, with their
 reference number.
 
+## Appointed
+
+The **Appointed** tab follows the people who were Selected from their contract
+onwards: contract sent, contract signed, signed contract received back,
+appointed, supporting documents (bank confirmation) and attendance registers.
+District users see their own district, provincial users every district.
+
+- **The list** shows everyone with a contract. Each person has the date of every
+  step from the application onwards (point at a step to see who did it), the
+  **Original contract** (filled in, to print), the contract stage and the
+  documents. Search by name, ID number, reference or cellphone, or use **Show**
+  to find, for example, people whose contract was not sent yet, was not received
+  back, or who have no proof of bank account.
+- **Contract stage:** *Not sent*, *Contract sent*, *Contract signed*,
+  *Appointed*. Only users with selection access can change it. It is kept in the
+  **Contracts** tab, and every change is in the Selection History. The system
+  never marks anyone Appointed by itself: an uploaded contract only shows as
+  received back.
+- **The cards** count each step out of the number selected, for the district and
+  institution chosen. *Contract sent* includes those who have since signed or
+  been appointed.
+- **Download to Excel:** one line per person on the list with the date and name
+  behind every step, and a second sheet with the totals per institution.
+- **Audit report, A to Z (PDF):** the full audit report for the district or
+  institution chosen, with a section that lists every selected person step by step.
+
 ## Employee documents (signed contracts, bank details, attendance registers)
 
 Department of Health staff upload the documents of the people who were chosen;
-Coega downloads them from Google Drive. On the Selection screen, open the
-institution. Every candidate with the status **Selected** has an **Employee
-documents** box above the Contract button. Click **Upload document**, choose the
-folder, choose one or more PDFs or photos (up to 10 MB each) and click **Upload**.
+Coega downloads them from Google Drive. On the **Appointed** tab every person has
+an **Employee documents** box. (If the contract is not marked as sent yet, choose
+*Everyone selected* under Show.) Click **Upload document**, choose the folder, choose one or more PDFs or photos (up to 10 MB each) and click **Upload**.
 
 The files go to the Drive folder **EPWP Employee Documents**, next to the Sheet:
 
@@ -652,15 +671,14 @@ Every upload is listed in the **Employee Documents** tab (who, when, link), and
 every document opened on the website is logged in **Document Views**. Downloads
 straight from Drive are not in that log.
 
-**Counts.** The Selection screen has a card each for signed contracts returned
-(this confirms the appointment), supporting documents submitted and attendance
-registers received, counted in people who are Selected now. The audit reports
-show the same per district, institution and month, and per person in the report
-of one institution.
+**Counts.** The cards on the Appointed tab count signed contracts received back,
+supporting documents and attendance registers; the audit reports and the Excel
+download have them too. An upload does not change the contract stage: the
+Appointed card shows how many contracts were received back from people who are
+not yet marked Appointed.
 
-To remove a wrong upload, delete the file in Drive and its row in the Employee Documents tab. Uploading does not
-change the contract stage: the card shows how many returned contracts are not yet
-marked Appointed.
+To remove a wrong upload, delete the file in Drive and its row in the Employee
+Documents tab.
 
 ## Finding the supporting documents
 
@@ -704,11 +722,16 @@ the Apps Script:
 - reads only the columns a screen needs (for example 8 of the 35 for the
   Selection overview), not the whole Applications tab;
 - works out each facility's institution once per facility, not once per row;
+- counts the applications once and keeps the result in a hidden tab, *Application
+  Figures*. Statuses, document checks, contracts and uploads do not touch it, so
+  Selection and Appointed open without counting the applications again. They are
+  only recounted when an application is added or changed, or an institution list
+  changes. The tab can be deleted: it is made again on the next load;
 - keeps the computed Selection overview and Dashboard figures for up to 30
   minutes. Any change (a status, a document check, a target reason, a captured
   or imported application, or an edit typed into the Sheet) gives the data a new
   version, so the next load recalculates and the figures are never out of date.
-  The first load after a change is as slow as before; loads after that are quick.
+  The first load after an application was added or changed is the slow one.
 
 ## Looking after the data
 
