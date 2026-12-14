@@ -1596,7 +1596,7 @@ function doGet() {
   // "uploads" and "capture" tell the website which features this version has.
   return json_({ ok: true, service: 'EPWP general worker applications', uploads: true, capture: true, accountRequests: true,
     download: true, dashboard: true, selection: true, verification: true, documents: true, contracts: true, employeeDocuments: true,
-    appointed: true, bulkContracts: true });
+    appointed: true, bulkContracts: true, contractPacks: true });
 }
 
 function doPost(e) {
@@ -3623,7 +3623,8 @@ function contractDetails_(data, user) {
 /** What the contract of employment needs from a row of the Applications tab. */
 function contractPerson_(row) {
   var get = function (h) { return String(row[HEADERS.indexOf(h)] || '').replace(/^'/, ''); };
-  return { ref: get('Reference'), name: get('Name'), surname: get('Surname'), id: get('SouthAfricanID'), gender: get('Gender'),
+  return { ref: get('Reference'), title: get('Title'), name: get('Name'), surname: get('Surname'), id: get('SouthAfricanID'),
+    dob: idBirthDate_(get('SouthAfricanID')), gender: get('Gender'), email: get('EmailAddress'),
     disability: get('DisabilityStatus'), cell: phoneText_(get('CellphoneNumber')), address: get('CurrentAddress'),
     qualification: get('HighestSchoolLevel'), local: get('LocalMunicipality'), ward: wardOf_(get('MunicipalWardNo')) };
 }
@@ -3651,25 +3652,36 @@ function bulkPeople_(data, user, stage) {
   return { ok: true, list: list };
 }
 
-/** The contract details of many people at once. Nothing is changed here. */
+/**
+ * The contract details of many people at once. Nothing is changed here. With data.pack everybody else Selected at the
+ * same institutions comes along (contract: false), for the payroll spreadsheet and the bank forms.
+ */
 function bulkContracts_(data, user) {
   ensureAllocationTabs_();
   var found = bulkPeople_(data, user, data.again ? 'Contract sent' : '');
   if (!found.ok) return found;
-  var want = {};
-  found.list.forEach(function (x) { want[x.ref] = x; });
+  var want = {}, at = {};
+  found.list.forEach(function (x) { want[x.ref] = x; at[x.inst.id] = x.inst; });
+  if (data.pack) {
+    var sel = selections_();
+    Object.keys(sel).forEach(function (ref) {
+      var s = sel[ref];
+      if (!want[ref] && s.status === 'Selected' && at[s.institution]) want[ref] = { ref: ref, inst: at[s.institution], other: true };
+    });
+  }
   var people = [];
-  readRows_(getSheet_(), ['Reference', 'Name', 'Surname', 'SouthAfricanID', 'Gender', 'DisabilityStatus', 'CurrentAddress',
+  readRows_(getSheet_(), ['Reference', 'Title', 'EmailAddress', 'Name', 'Surname', 'SouthAfricanID', 'Gender', 'DisabilityStatus', 'CurrentAddress',
     'CellphoneNumber', 'LocalMunicipality', 'MunicipalWardNo', 'HighestSchoolLevel']).forEach(function (row) {
     var x = want[String(row[HEADERS.indexOf('Reference')]).trim()];
     if (!x || x.done) return;
     x.done = true;
     var person = contractPerson_(row);
+    person.contract = !x.other;
     person.institutionName = x.inst.name;
     person.district = displayDistrict_(x.inst.district);
     people.push(person);
   });
-  return { ok: true, people: people };
+  return { ok: true, people: people, pack: !!data.pack };
 }
 
 /** After a bulk download: marks the contracts as sent, in one go, and logs each person in the Selection History. */

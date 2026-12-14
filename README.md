@@ -644,6 +644,18 @@ District users see their own district, provincial users every district.
   waiting to be sent, the button offers the contracts still waiting for signature
   again, without changing anything. The files hold ID numbers and home addresses,
   so send them only to the district office.
+  Each institution folder also holds, for *everybody* selected there (also when
+  their contract was sent earlier):
+  - *2. Bank forms*: Coega's "Information For Employee Wages" per person, with the
+    name, ID number and address filled in.
+  - *3. Payroll spreadsheet*: the SBFS onboarding sheet, one per institution, with
+    the same columns as the SBFS template. What the application knows is filled in;
+    the institution completes the yellow cells. The *Guide* sheet explains each column.
+  - *READ FIRST - Instructions.pdf*: what to complete and return (also at the top of
+    the ZIP for the district office).
+
+  The texts, columns and layout of these three are in `assets/pack.js`. A blank copy of the
+  instructions is in `docs/EPWP_Appointment_Pack_Instructions.pdf`.
 - **Download to Excel:** one line per person on the list with the date and name
   behind every step, and a second sheet with the totals per institution.
 - **Audit report, A to Z (PDF):** the full audit report for the district or

@@ -1077,7 +1077,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     <div class="alert" id="appt-alert" role="alert" hidden style="margin-top:14px"></div>
     <p class="sel-note">From the contract onwards, for the people who were <strong>Selected</strong>: contract sent, contract signed, signed contract received back, appointed, and their documents.
       People come onto this list when their contract is marked as sent.
-      <strong>Bulk download</strong> saves every contract of a district that was not sent yet in one ZIP file and marks them as sent.</p>
+      <strong>Bulk download</strong> saves every contract of a district that was not sent yet in one ZIP file, with the bank forms, the payroll spreadsheet of each institution and the instructions, and marks them as sent.</p>
     <div class="filters sel-filters">
       <div class="field" id="appt-district-wrap" hidden>
         <label for="appt-district">District</label>
@@ -1087,7 +1087,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         <label for="appt-inst">Institution</label>
         <select id="appt-inst"><option value="">All institutions</option></select>
       </div>
-      <button class="btn" type="button" id="appt-bulk" disabled hidden title="All contracts of the chosen district that were not sent yet, in one ZIP file. The people are then marked as Contract sent">
+      <button class="btn" type="button" id="appt-bulk" disabled hidden title="All contracts of the chosen district that were not sent yet, in one ZIP file, with the bank forms, payroll spreadsheets and instructions. The people are then marked as Contract sent">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
         <span id="appt-bulk-label">Bulk download</span>
       </button>
@@ -1393,6 +1393,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 <script src="assets/config.js"></script>
 <script src="assets/units.js"></script>
 <script src="assets/contract.js?v=2"></script>
+<script src="assets/pack.js?v=1"></script>
 <script>
 (function () {
   'use strict';
@@ -2462,6 +2463,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 
   // One or more sheets: out itself, with out.before / out.after (arrays of
   // { sheet, headers, rows, links, numeric, wrap, widths, filter }) around it.
+  // top: rows above the headings; style(value, row, column): the style number of a cell (4: yellow, 5: text).
   function buildXlsx(out) {
     var sheets = (out.before || []).concat([out], out.after || []);
     var used = {};
@@ -2470,7 +2472,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       var name = /^[A-Za-z]{1,30}$/.test(sh.sheet || '') ? sh.sheet : 'Sheet' + (si + 1);
       if (used[name]) name = 'Sheet' + (si + 1);
       used[name] = 1;
-      var lastCol = colName(headers.length - 1), lastRow = rows.length + 1;
+      var top = sh.top || [], headRow = top.length + 1;
+      var lastCol = colName(headers.length - 1), lastRow = rows.length + headRow;
       var widths = sh.widths || headers.map(function (h, c) {
         var w = h.length;
         rows.slice(0, 300).forEach(function (r) { w = Math.max(w, String(r[c] || '').length); });
@@ -2480,9 +2483,11 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         return '<c r="' + ref + '" t="inlineStr"' + (style ? ' s="' + style + '"' : '') + '><is><t xml:space="preserve">' + xmlText(value) + '</t></is></c>';
       };
       var hyperlinks = [], rels = [];
-      var data = '<row r="1">' + headers.map(function (h, c) { return cell(colName(c) + '1', h, 1); }).join('') + '</row>';
+      var data = top.map(function (r, i) {
+        return '<row r="' + (i + 1) + '">' + r.map(function (v, c) { return cell(colName(c) + (i + 1), v); }).join('') + '</row>';
+      }).join('') + '<row r="' + headRow + '">' + headers.map(function (h, c) { return cell(colName(c) + headRow, h, 1); }).join('') + '</row>';
       rows.forEach(function (r, i) {
-        var rowNo = i + 2;
+        var rowNo = i + headRow + 1;
         data += '<row r="' + rowNo + '">' + r.map(function (v, c) {
           var ref = colName(c) + rowNo;
           if (links[c] && /^https:\/\//.test(v)) {
@@ -2492,21 +2497,21 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             return cell(ref, 'Open', 2);
           }
           if (numeric[c] && /^-?\d+(\.\d+)?$/.test(String(v))) return '<c r="' + ref + '"><v>' + v + '</v></c>';
-          return cell(ref, v, wrap[c] ? 3 : 0);
+          return cell(ref, v, sh.style ? sh.style(v, i, c) : wrap[c] ? 3 : 0);
         }).join('') + '</row>';
       });
       var filter = sh.filter !== false;
       var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
         '<dimension ref="A1:' + lastCol + lastRow + '"/>' +
-        '<sheetViews><sheetView workbookViewId="0"' + (si === 0 ? ' tabSelected="1"' : '') + '><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+        '<sheetViews><sheetView workbookViewId="0"' + (si === 0 ? ' tabSelected="1"' : '') + '><pane ySplit="' + headRow + '" topLeftCell="A' + (headRow + 1) + '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
         '<sheetFormatPr defaultRowHeight="15"/>' +
         '<cols>' + widths.map(function (w, c) { return '<col min="' + (c + 1) + '" max="' + (c + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>' +
         '<sheetData>' + data + '</sheetData>' +
-        (filter ? '<autoFilter ref="A1:' + lastCol + lastRow + '"/>' : '') +
+        (filter ? '<autoFilter ref="A' + headRow + ':' + lastCol + lastRow + '"/>' : '') +
         (hyperlinks.length ? '<hyperlinks>' + hyperlinks.join('') + '</hyperlinks>' : '') +
         '</worksheet>';
-      return { name: name, xml: xml, rels: rels, lastCol: lastCol, lastRow: lastRow, filter: filter };
+      return { name: name, xml: xml, rels: rels, lastCol: lastCol, lastRow: lastRow, headRow: headRow, filter: filter };
     });
     var n = parts.length;
     var files = [
@@ -2518,12 +2523,12 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       { name: 'xl/workbook.xml', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
         parts.map(function (pt, i) { return '<sheet name="' + pt.name + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets>' +
         (parts.some(function (pt) { return pt.filter; }) ? '<definedNames>' + parts.map(function (pt, i) {
-          return pt.filter ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">' + pt.name + '!$A$1:$' + pt.lastCol + '$' + pt.lastRow + '</definedName>' : '';
+          return pt.filter ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">' + pt.name + '!$A$' + pt.headRow + ':$' + pt.lastCol + '$' + pt.lastRow + '</definedName>' : '';
         }).join('') + '</definedNames>' : '') + '</workbook>' },
       { name: 'xl/_rels/workbook.xml.rels', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         parts.map(function (pt, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') +
         '<Relationship Id="rId' + (n + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
-      { name: 'xl/styles.xml', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><u/><sz val="11"/><color rgb="FF0563C1"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0A6B3D"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' }
+      { name: 'xl/styles.xml', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><u/><sz val="11"/><color rgb="FF0563C1"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0A6B3D"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF2A8"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf><xf numFmtId="49" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/><xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' }
     ];
     parts.forEach(function (pt, i) {
       files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', text: pt.xml });
@@ -3789,8 +3794,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     return b;
   }
 
-  /* Bulk download: the contracts of one district (or one institution in it) that were not sent yet, as a ZIP with
-   * a PDF for each person in a folder for each institution. Once the ZIP is made, they are marked as Contract sent. */
+  /* Bulk download: the contracts of one district (or one institution in it) that were not sent yet, as a ZIP with a
+   * folder for each institution: a contract for each of them, and for everybody selected there a bank form and a line
+   * in the payroll spreadsheet (assets/pack.js). Once the ZIP is made, the contracts are marked as Contract sent. */
   function bulkDownload() {
     var s = session();
     if (!s) return sessionEnded();
@@ -3829,30 +3835,45 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       return out;
     };
     var saved = 0;
-    Promise.all([post({ action: 'bulk-contracts', token: s.token, refs: refs, again: again }), logoJpeg('assets/ecdoh-logo.png'),
-      logoJpeg('assets/epwp-logo.png')]).then(function (res) {
-      var people = check(res[0]).people || stop(BULK_OLD), logos = res[1];
-      if (!logos || !res[2]) stop('The logos for the contracts could not be loaded. Check your internet connection and try again.');
+    Promise.all([post({ action: 'bulk-contracts', token: s.token, refs: refs, again: again, pack: true }), logoJpeg('assets/ecdoh-logo.png'),
+      logoJpeg('assets/epwp-logo.png'), logoJpeg('assets/coega-form-logo.png'), logoJpeg('assets/coega-logo.png')]).then(function (res) {
+      var everyone = check(res[0]).pack ? res[0].people : stop(BULK_OLD), logos = res[1];   // everybody selected at these institutions
+      var people = everyone.filter(function (p) { return p.contract; });
+      if (!logos || !res[2] || !res[3] || !res[4]) stop('The logos for the documents could not be loaded. Check your internet connection and try again.');
       if (!people.length) stop('Somebody else has just sent these contracts. The list has been refreshed.');
       logos.partner = res[2];
       var files = [], folder = function (t) { return t.replace(/[\\\/:*?"<>|]+/g, '-').trim(); };
-      people.sort(function (a, b) { var p = a.institutionName + '|' + a.surname + '|' + a.name, q = b.institutionName + '|' + b.surname + '|' + b.name; return p < q ? -1 : 1; });
+      everyone.sort(function (a, b) { var p = a.institutionName + '|' + a.surname + '|' + a.name, q = b.institutionName + '|' + b.surname + '|' + b.name; return p < q ? -1 : 1; });
       var next = function (i) {
-        if (i === people.length) return files;
-        var p = people[i], doc = pdfDoc();
-        say('Contract ' + num(i + 1) + ' of ' + num(people.length));
-        doc.pages = [];
-        doc.newPage();
-        EPWPContract.draw(doc, textWidth, logos, p, { name: p.institutionName, district: p.district });
-        return pdfBlob(doc, logos).arrayBuffer().then(function (buf) {
-          files.push({ name: folder(name) + '/' + folder(p.institutionName) + '/' + fileSafe((p.surname + ' ' + p.name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’]/g, '')) + '_' + fileSafe(p.ref) + '.pdf',
-            bytes: new Uint8Array(buf) });
+        if (i === everyone.length) return files;
+        var p = everyone[i], doc = pdfDoc(), bank = pdfDoc();
+        say('Person ' + num(i + 1) + ' of ' + num(everyone.length));
+        if (p.contract) EPWPContract.draw(doc, textWidth, logos, p, { name: p.institutionName, district: p.district });
+        EPWPPack.bankForm(bank, textWidth, res[3], p);
+        return Promise.all([p.contract ? pdfBlob(doc, logos).arrayBuffer() : null, pdfBlob(bank, res[3]).arrayBuffer()]).then(function (made) {
+          var at = folder(name) + '/' + folder(p.institutionName) + '/', who = fileSafe((p.surname + ' ' + p.name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’]/g, '')) + '_' + fileSafe(p.ref);
+          if (made[0]) files.push({ name: at + '1. Contracts/' + who + '.pdf', bytes: new Uint8Array(made[0]) });
+          files.push({ name: at + '2. Bank forms/' + who + '_Bank_form.pdf', bytes: new Uint8Array(made[1]) });
           return next(i + 1);
         });
       };
+      var places = {};
+      everyone.forEach(function (p) { (places[p.institutionName] = places[p.institutionName] || []).push(p); });
+      var names = Object.keys(places);
+      // The instructions for the district, and for each institution its own copy with its payroll spreadsheet.
+      var add = function (path, blob) { return blob.arrayBuffer().then(function (buf) { files.push({ name: folder(name) + '/' + path, bytes: new Uint8Array(buf) }); }); };
+      var guide = function (who) {
+        var doc = pdfDoc(), l = Object.assign({}, res[1], { partner: res[4] });
+        EPWPPack.instructions(doc, textWidth, l, who);
+        return pdfBlob(doc, l);
+      };
       return next(0).then(function () {
+        return Promise.all([add('READ FIRST - Instructions.pdf', guide({ name: apptData.scope, people: everyone.length, institutions: names.length }))]
+          .concat(names.map(function (n) { return add(folder(n) + '/READ FIRST - Instructions.pdf', guide({ name: n + ', ' + places[n][0].district, people: places[n].length })); }))
+          .concat(names.map(function (n) { return add(folder(n) + '/3. Payroll spreadsheet - ' + folder(n) + '.xlsx', buildXlsx(EPWPPack.sheet(places[n], n))); })));
+      }).then(function () {
         downloadBlob(zip(files, 'application/zip'), folder(name) + '.zip');
-        saved = files.length;
+        saved = people.length;
         if (again) return null;
         say('Marking as sent...');
         // Asking twice does no harm: only people who are still "Not sent" are marked.
@@ -3862,7 +3883,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         var left = refs.length - people.length;
         if (out) { selChanged = true; apptChangedSince = true; }
         return loadAppt().then(function () {
-          apptNote(name + '.zip was downloaded with ' + contracts(saved) + '.' +
+          apptNote(name + '.zip was downloaded with ' + contracts(saved) + ', ' + num(everyone.length) + (everyone.length === 1 ? ' bank form' : ' bank forms') +
+            ', ' + num(names.length) + (names.length === 1 ? ' payroll spreadsheet' : ' payroll spreadsheets') + ' and the instructions.' +
             (out ? ' ' + num(out.marked.length) + (out.marked.length === 1 ? ' person is' : ' people are') + ' now marked as Contract sent.' : '') +
             (left ? ' ' + num(left) + ' left out: their status was changed in the meantime, or the application was not found.' : ''));
         });
