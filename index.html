@@ -430,6 +430,14 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 }
 .sel-status { min-width: 220px; }
 .sel-status .contract-btn { min-height: 34px; padding: 4px 16px; font-size: 14px; margin-bottom: 6px; }
+.sel-status .edocs { margin: 0 0 10px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); font-size: 13px; }
+.sel-status .edocs .cap, .sel-status .edocs label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+.sel-status .edocs ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.sel-status .edocs li { margin-bottom: 4px; }
+.sel-status .edocs li a { display: inline-block; padding: 2px 0; margin-right: 8px; }
+.sel-status .edocs form label, .sel-status .edocs > .err, .sel-status .edocs > .ok { margin-top: 8px; }
+.sel-status .edocs input { margin-top: 0; }
+.sel-status .edocs input[type=file] { padding: 5px; max-width: 260px; font-size: 13px; }
 .sel-status .cstage { margin: 0 0 10px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
 .sel-status .cstage label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
 .sel-status .cstage select.is-Contract-sent { background: var(--yellow-100); font-weight: 700; }
@@ -900,6 +908,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     <div class="alert" id="sel-alert" role="alert" hidden style="margin-top:14px"></div>
     <p class="sel-note warn" id="sel-readonly" hidden><strong>View only.</strong> Your account can look at the selection lists but cannot change a status or check documents.
       To change statuses, the administrator must set <strong>Selection access</strong> to <strong>Yes</strong> for your username in the Users tab of the Sheet. Then refresh this page.</p>
+    <p class="sel-note" id="sel-uploader" hidden><strong>Employee documents.</strong> Your account can upload documents for everyone with the status Selected: the signed contract, supporting documents (such as proof of bank account) and attendance registers. Use <strong>Upload document</strong> next to the person's name.</p>
 
     <section id="sel-overview">
       <div class="filters sel-filters">
@@ -2279,12 +2288,12 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     a.title = 'Open the ' + (which === 'id' ? 'ID document' : 'proof of results') + ' in a new tab';
     a.addEventListener('click', function (e) {
       e.preventDefault();
-      openDocument(ref, which, driveUrl);
+      openDocument({ action: 'document', ref: ref, which: which }, driveUrl);
     });
     return a;
   }
 
-  function openDocument(ref, which, driveUrl) {
+  function openDocument(request, driveUrl) {
     var s = session();
     if (!s) return sessionEnded();
     // Open the tab now (in the click), so the browser does not block it.
@@ -2296,7 +2305,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       win.document.body.textContent = text;
     };
     say('Opening the document...');
-    post({ action: 'document', token: s.token, ref: ref, which: which }).then(function (out) {
+    post(Object.assign({ token: s.token }, request)).then(function (out) {
       if (out && out.error === 'auth') { if (win) win.close(); return sessionEnded(); }
       if (!out || !out.ok || !out.data) {
         // An Apps Script from before this change: fall back to the Drive link.
@@ -3011,7 +3020,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       sessionStorage.setItem(SESSION_KEY, JSON.stringify({
         token: out.token, name: out.name, district: out.district, username: out.username, expires: out.expires,
         districtCode: out.districtCode, provincial: !!out.provincial, districts: out.districts || [],
-        canSelect: !!out.canSelect
+        canSelect: !!out.canSelect, canUpload: !!out.canUpload
       }));
       $('login-pass').value = '';
       hideAllPasswords();
@@ -3123,7 +3132,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   var SEL_NEEDS_REASON = { 'Not suitable': 1, 'Withdrawn': 1 };
   var SEL_FIELD = { Shortlisted: 'shortlisted', Selected: 'selected', Reserve: 'reserve', 'Not suitable': 'notSuitable', Withdrawn: 'withdrawn' };
   var selSeq = 0, selData = null, selLoaded = false, selChanged = false;
-  var selInst = null, selOffset = 0, poolSeq = 0, selPoolFilters = {}, selCanChange = false;
+  var selInst = null, selOffset = 0, poolSeq = 0, selPoolFilters = {}, selCanChange = false, selSupporting = [];
 
   function selDistrict() {
     var s = session();
@@ -3164,6 +3173,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     $('sel-find').value = '';
     $('sel-export').disabled = true;
     $('sel-readonly').hidden = true;
+    $('sel-uploader').hidden = true;
     $('sel-overview').hidden = false;
     $('sel-detail').hidden = true;
     selAlert('');
@@ -3257,7 +3267,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var out = selData;
     if (!out) return;
     $('sel-scope').textContent = 'Showing: ' + out.scope + '. Figures of ' + out.generated + '.';
-    $('sel-readonly').hidden = selCanChange;
+    var uploader = !selCanChange && !!(session() || {}).canUpload;
+    $('sel-readonly').hidden = selCanChange || uploader;
+    $('sel-uploader').hidden = !uploader;
     var find = $('sel-find').value.trim().toLowerCase();
     var list = out.institutions.filter(function (i) {
       return !find || (i.name + ' ' + i.local + ' ' + i.district).toLowerCase().indexOf(find) !== -1;
@@ -4180,7 +4192,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         selPoolFilters = f;
         selOffset = out.offset;
         selCanChange = !!out.canSelect;
-        $('sel-readonly').hidden = selCanChange;
+        $('sel-readonly').hidden = selCanChange || !!out.canUpload;
+        $('sel-uploader').hidden = selCanChange || !out.canUpload;
+        selSupporting = out.supportingKinds || [];
         renderPool(out);
         fillPlaceFilters($('sel-local'), $('sel-ward'), out.places);
         fillColumnFilters(out.columns);
@@ -4425,6 +4439,170 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 
   function statusChip(st) { return chip(st || 'Not reviewed', st ? st.replace(/ /g, '-') : ''); }
 
+  // Documents of a Selected candidate, saved in three Drive folders for Coega: what is there, and the upload form.
+  var EMP_KINDS = [['contract', 'Signed contract'], ['supporting', 'Supporting documents'], ['register', 'Attendance registers']];
+  var MAX_EMP_FILE = 10 * 1024 * 1024;   // as in the backend
+  function monthName(ym) {
+    var p = String(ym).split('-');
+    return new Date(Number(p[0]), Number(p[1]) - 1, 1).toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' });
+  }
+  function employeeDocs(r, retry, note) {   // retry: the folder and kind to keep after a failed upload
+    var who = r.name + ' ' + r.surname;
+    var box = document.createElement('div');
+    box.className = 'edocs';
+    var cap = document.createElement('div');
+    cap.className = 'cap';
+    cap.textContent = 'Employee documents: ' + who;
+    box.appendChild(cap);
+    var ul = document.createElement('ul');
+    EMP_KINDS.forEach(function (k, i) {
+      var li = document.createElement('li');
+      li.textContent = (i + 1) + '. ' + k[1] + ': ';
+      var mine = r.files.filter(function (f) { return f.kind === k[0]; });
+      if (!mine.length) {
+        var none = document.createElement('span');
+        none.className = 'muted';
+        none.textContent = 'none yet';
+        li.appendChild(none);
+      }
+      mine.forEach(function (f) {
+        var a = document.createElement('a');
+        a.href = '#';
+        a.textContent = f.kind === 'register' ? monthName(f.detail) : f.detail || f.on.split(' at ')[0];
+        a.title = 'Uploaded by ' + f.by.replace(/ \(.*\)$/, '') + ', ' + f.on + '. Opens in a new tab.';
+        a.addEventListener('click', function (e) {
+          e.preventDefault();
+          openDocument({ action: 'employee-document', institution: selInst.id, ref: r.ref, file: f.id });
+        });
+        li.appendChild(a);
+      });
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+
+    var open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'btn green';
+    open.textContent = 'Upload document';
+    open.setAttribute('aria-label', 'Upload a document for ' + who);
+    box.appendChild(open);
+
+    var form = document.createElement('form');
+    form.hidden = true;
+    var field = function (text, el, name) {
+      var l = document.createElement('label');
+      el.id = 'edoc-' + name + '-' + r.ref;
+      l.htmlFor = el.id;
+      l.textContent = text;
+      form.appendChild(l);
+      form.appendChild(el);
+      return l;
+    };
+    var kind = document.createElement('select');
+    EMP_KINDS.forEach(function (k, i) { kind.add(new Option((i + 1) + '. ' + k[1], k[0])); });
+    field('Save in folder', kind, 'kind');
+    var detail = document.createElement('select');
+    var detailLabel = field('', detail, 'detail');
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.accept = 'image/*,application/pdf';
+    field('PDF or photos (one or more)', input, 'file');
+    var showDetail = function () {
+      detail.innerHTML = '';
+      detail.hidden = detailLabel.hidden = kind.value === 'contract';
+      if (kind.value === 'supporting') {
+        detailLabel.textContent = 'Kind of document';
+        selSupporting.forEach(function (t) { detail.add(new Option(t, t)); });
+      } else if (kind.value === 'register') {
+        detailLabel.textContent = 'Month of the register';
+        detail.add(new Option('Choose the month', ''));
+        var d = new Date();
+        for (var m = 0; m < 12; m++) {
+          var x = new Date(d.getFullYear(), d.getMonth() - m, 1);
+          var ym = x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2);
+          detail.add(new Option(monthName(ym), ym));
+        }
+      }
+    };
+    kind.addEventListener('change', showDetail);
+    showDetail();
+
+    var row = document.createElement('div');
+    row.className = 'row';
+    var send = document.createElement('button');
+    send.type = 'submit';
+    send.className = 'btn green';
+    send.textContent = 'Upload';
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn ghost';
+    cancel.textContent = 'Cancel';
+    var msg = document.createElement('span');
+    msg.setAttribute('role', 'status');
+    row.appendChild(send);
+    row.appendChild(cancel);
+    row.appendChild(msg);
+    form.appendChild(row);
+    box.appendChild(form);
+
+    var say = function (text, cls) { msg.className = cls || 'muted'; msg.textContent = text; };
+    var toggle = function (on) { form.hidden = !on; open.hidden = on; };
+    open.addEventListener('click', function () { if (note) note.remove(); toggle(true); kind.focus(); });
+    cancel.addEventListener('click', function () { form.reset(); showDetail(); say(''); toggle(false); open.focus(); });
+    if (retry) { kind.value = retry.kind; showDetail(); detail.value = retry.detail; toggle(true); }
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var s = session();
+      if (!s) return sessionEnded();
+      var list = Array.prototype.slice.call(input.files);
+      if (kind.value === 'register' && !detail.value) return say('Choose the month.', 'err');
+      if (!list.length) return say('Choose a file first.', 'err');
+      var wrong = list.filter(function (f) { return !isPdf(f) && !isImage(f); })[0];
+      if (wrong) return say(wrong.name + ' is not a PDF or a photo.', 'err');
+      var big = list.filter(function (f) { return isPdf(f) && f.size > MAX_EMP_FILE; })[0];
+      if (big) return say(big.name + ' is bigger than 10 MB. Scan it at a lower quality.', 'err');
+      var request = { action: 'employee-upload', token: s.token, institution: selInst.id, ref: r.ref, kind: kind.value,
+        detail: kind.value === 'contract' ? '' : detail.value };
+      var controls = [kind, detail, input, send, cancel];
+      if (note) note.remove();
+      controls.forEach(function (c) { c.disabled = true; });
+      var done = 0;
+      // Show what is saved. After a problem the form stays open, with what went wrong.
+      var finish = function (problem) {
+        var note = document.createElement('div');
+        var fresh = employeeDocs(r, problem ? request : null, note);
+        if (box.isConnected) box.replaceWith(fresh);
+        note.className = problem ? 'err' : 'ok';
+        note.setAttribute('role', problem ? 'alert' : 'status');
+        note.textContent = problem ? (done ? done + ' of ' + list.length + ' uploaded. ' : '') + problem :
+          done === 1 ? 'Uploaded' : done + ' files uploaded';
+        fresh.appendChild(note);
+        if (!problem) setTimeout(function () { note.remove(); }, 4000);
+      };
+      var next = function () {
+        if (done === list.length) return finish('');
+        var f = list[done];
+        say('Uploading' + (list.length > 1 ? ' ' + (done + 1) + ' of ' + list.length : '') + '...');
+        var ready = isPdf(f) ? Promise.resolve(f) : shrinkPhoto(f);
+        ready.then(function (blob) {
+          return toBase64(blob).then(function (data) {
+            return post(Object.assign({ file: { type: isPdf(f) ? 'application/pdf' : 'image/jpeg', data: data } }, request));
+          }).then(function (out) {
+            if (out && out.error === 'auth') return sessionEnded();
+            if (!out || !out.ok) return finish(f.name + ': ' + ((out && out.message) || 'not uploaded. Try again.'));
+            r.files.push(out.file);
+            done++;
+            next();
+          }, function () { finish(f.name + ': no answer from the system. Refresh the list to see if it was saved before trying again.'); });
+        }, function () { finish(f.name + ' could not be read. Use a PDF or a JPG photo.'); });
+      };
+      next();
+    });
+    return box;
+  }
+
   // The EPWP contract of employment, filled in for a Selected candidate, ready to print.
   function contractButton(r) {
     var b = document.createElement('button');
@@ -4529,6 +4707,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     td.innerHTML = '';
     var here = r.elsewhere ? '' : r.status;
     if (here === 'Selected') {
+      if (r.files) td.appendChild(employeeDocs(r));   // only sent to users who may upload
       td.appendChild(contractButton(r));
       if (r.contract && selInst.contracts) td.appendChild(contractStage(r));
     }

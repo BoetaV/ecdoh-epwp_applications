@@ -620,6 +620,40 @@ Imported rows are saved as *Captured* applications ("Imported by
 then tries to apply online is told they are already captured, with their
 reference number.
 
+## Employee documents (signed contracts, bank details, attendance registers)
+
+Department of Health staff upload the documents of the people who were chosen;
+Coega downloads them from Google Drive. On the Selection screen, open the
+institution. Every candidate with the status **Selected** has an **Employee
+documents** box above the Contract button. Click **Upload document**, choose the
+folder, choose one or more PDFs or photos (up to 10 MB each) and click **Upload**.
+
+The files go to the Drive folder **EPWP Employee Documents**, next to the Sheet:
+
+1. **1. Signed Contracts**
+2. **2. Supporting Documents**: bank account confirmation, bank statement, other
+3. **3. Attendance Registers**: signed timesheets, per month
+
+Each has sub-folders per district and institution. Files are named
+`<name>_<reference>_<document>_<month or kind>_<number>.pdf`.
+
+**Giving Department users access.** They request an account as usual. In the
+Users tab, approve them and set **Upload access** (last column) to `Yes`. They
+can then upload and open these documents for their own district (provincial
+users: all districts), but cannot change a status or a contract stage. Users
+with Selection access can upload too. Nobody else sees the documents.
+
+**Giving Coega access.** In the Sheet choose **EPWP > Open employee documents
+folders**. Open each folder, choose **Share**, and add each Coega official by
+email address as **Viewer**. Keep General access on **Restricted**: the files
+hold ID numbers and bank details.
+
+Every upload is listed in the **Employee Documents** tab (who, when, link), and
+every document opened on the website is logged in **Document Views**. Downloads
+straight from Drive are not in that log. To remove a wrong upload, delete the
+file in Drive and its row in the Employee Documents tab. Uploading does not
+change the contract stage.
+
 ## Finding the supporting documents
 
 **On the website (staff).** Signed-in staff click **ID** or **Results** in View

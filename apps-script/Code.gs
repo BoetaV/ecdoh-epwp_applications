@@ -111,7 +111,7 @@ var HEADERS = ['Timestamp', 'Reference'].concat(FIELDS).concat(['Consent'])
 // account request and its approval.
 var USER_HEADERS = ['Username', 'Full name', 'District', 'Active', 'Password hash', 'Salt', 'Last sign-in',
   'Title', 'Persal number', 'Job title', 'Office', 'Work phone', 'Cellphone', 'Email',
-  'Requested on', 'Paper form received', 'Approved by', 'Approved on', 'Selection access'];
+  'Requested on', 'Paper form received', 'Approved by', 'Approved on', 'Selection access', 'Upload access'];
 var UCOL = {};
 USER_HEADERS.forEach(function (h, i) { UCOL[h] = i + 1; });
 var PENDING = 'Pending';
@@ -149,6 +149,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('EPWP')
     .addItem('Open supporting documents folder', 'showDocumentsFolder')
+    .addItem('Open employee documents folders (contracts, bank, registers)', 'showEmployeeFolders')
     .addSeparator()
     .addItem('Approve account requests', 'approveRequests')
     .addItem('Add a capturing user', 'addUser')
@@ -174,6 +175,21 @@ function showDocumentsFolder() {
     '<p style="font-family:Arial,sans-serif"><a href="' + url + '" target="_blank">Open the documents folder</a></p>')
     .setWidth(380).setHeight(130);
   SpreadsheetApp.getUi().showModalDialog(html, 'Supporting documents');
+}
+
+/** Menu: the three employee document folders (made now if they are not there yet), to open and to share. */
+function showEmployeeFolders() {
+  var links = withLock_(function () {
+    return Object.keys(EMP_FOLDERS).map(function (k) {
+      return '<li><a href="' + empFolder_(k).getUrl() + '" target="_blank">' + EMP_FOLDERS[k] + '</a></li>';
+    }).join('');
+  });
+  var html = HtmlService.createHtmlOutput('<div style="font-family:Arial,sans-serif;font-size:14px">' +
+    '<p>The employee documents are in Google Drive, in three folders:</p><ul>' + links + '</ul>' +
+    '<p>To let Coega download from a folder: open it, choose <b>Share</b>, add each person by email address as ' +
+    '<b>Viewer</b>, and keep General access on <b>Restricted</b>. The folders hold ID numbers and bank details, ' +
+    'so never use "Anyone with the link".</p></div>').setWidth(460).setHeight(290);
+  SpreadsheetApp.getUi().showModalDialog(html, 'Employee documents');
 }
 
 /** Menu: create a staff account and show its first password once. */
@@ -1579,7 +1595,7 @@ function moveToChrisHani_(c) {
 function doGet() {
   // "uploads" and "capture" tell the website which features this version has.
   return json_({ ok: true, service: 'EPWP general worker applications', uploads: true, capture: true, accountRequests: true,
-    download: true, dashboard: true, selection: true, verification: true, documents: true, contracts: true });
+    download: true, dashboard: true, selection: true, verification: true, documents: true, contracts: true, employeeDocuments: true });
 }
 
 function doPost(e) {
@@ -1608,6 +1624,8 @@ function doPost(e) {
       case 'select': return json_(select_(data, sessionUser_(data.token)));
       case 'verify': return json_(verify_(data, sessionUser_(data.token)));
       case 'contract': return json_(contract_(data, sessionUser_(data.token)));
+      case 'employee-upload': return json_(employeeUpload_(data, sessionUser_(data.token)));
+      case 'employee-document': return json_(employeeDocument_(data, sessionUser_(data.token)));
       case 'target-reason': return json_(targetReason_(data, sessionUser_(data.token)));
       case 'document': return json_(document_(data, sessionUser_(data.token)));
       case 'selectors': return json_(selectorsReport_(data, sessionUser_(data.token)));
@@ -1809,6 +1827,7 @@ function login_(data) {
     districtCode: user.districtCode,
     provincial: user.provincial,
     canSelect: !!user.canSelect,
+    canUpload: !!user.canUpload,
     districts: DISTRICTS.map(function (d) { return { code: d[0], name: d[1] }; }),
     username: user.username,
     expires: Date.now() + SESSION_SECONDS * 1000
@@ -1942,8 +1961,10 @@ function getUsersSheet_() {
       .requireValueInList([PENDING, 'Yes', 'No'], true).setAllowInvalid(false).build());
     sheet.getRange(2, UCOL['Paper form received'], rows, 1).setDataValidation(SpreadsheetApp.newDataValidation()
       .requireValueInList(['Yes', 'No'], true).setAllowInvalid(false).build());
-    sheet.getRange(2, UCOL['Selection access'], rows, 1).setDataValidation(SpreadsheetApp.newDataValidation()
-      .requireValueInList(['Yes', 'No'], true).setAllowInvalid(false).build());
+    ['Selection access', 'Upload access'].forEach(function (h) {
+      sheet.getRange(2, UCOL[h], rows, 1).setDataValidation(SpreadsheetApp.newDataValidation()
+        .requireValueInList(['Yes', 'No'], true).setAllowInvalid(false).build());
+    });
   }
   return sheet;
 }
@@ -1956,6 +1977,7 @@ function findUser_(username) {
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i][0]).trim().toLowerCase() === username) {
       var access = String(rows[i][2]).trim();
+      var yes = function (h) { return /^(yes|y|true)$/i.test(String(rows[i][UCOL[h] - 1] || '').trim()); };
       return {
         row: i + 2,
         username: String(rows[i][0]).trim().toLowerCase(),
@@ -1967,7 +1989,9 @@ function findUser_(username) {
         active: /^(yes|y|true)$/i.test(String(rows[i][UCOL.Active - 1]).trim()),
         hash: rows[i][UCOL['Password hash'] - 1],
         salt: rows[i][UCOL.Salt - 1],
-        canSelect: /^(yes|y|true)$/i.test(String(rows[i][UCOL['Selection access'] - 1] || '').trim())
+        canSelect: yes('Selection access'),
+        // Employee documents (signed contracts, bank details, attendance registers): HR and the uploaders.
+        canUpload: yes('Upload access') || yes('Selection access')
       };
     }
   }
@@ -2406,6 +2430,10 @@ function computeStats_(data, user) {
  *     Selected until both are Verified.
  *   - "Contracts": for each Selected applicant, how far the contract of
  *     employment has got (Contract sent, Contract signed, Appointed).
+ *   - "Employee Documents": every file uploaded for a Selected candidate (signed
+ *     contract, supporting documents such as proof of bank account, attendance
+ *     registers), with a link, who uploaded it and when. Only users with
+ *     "Upload access" or "Selection access" can upload and open them.
  *   - "Target Reasons": why an institution does not meet a national target,
  *     given by HR (required when a selection makes a target unreachable).
  *   - "Reserved Posts": posts not given to an institution yet, kept for
@@ -2448,6 +2476,15 @@ var DOC_VALUES = ['Verified', 'Missing'];
 var CONTRACT_SHEET = 'Contracts';
 var CONTRACT_HEADERS = ['Reference', 'Applicant', 'ID number', 'District', 'Institution', 'Stage', 'Updated by', 'Updated on'];
 var CONTRACT_STAGES = ['Contract sent', 'Contract signed', 'Appointed'];
+// Documents of the employees, uploaded by the Department and downloaded by Coega from Drive.
+var EMP_ROOT = 'EPWP Employee Documents';
+var EMP_FOLDERS = { contract: '1. Signed Contracts', supporting: '2. Supporting Documents', register: '3. Attendance Registers' };
+var EMP_FILE_LABELS = { contract: 'Signed-Contract', supporting: 'Supporting', register: 'Attendance-Register' };
+var EMP_SUPPORTING = ['Bank account confirmation', 'Bank statement', 'Other document'];
+var EMP_SHEET = 'Employee Documents';
+var EMP_HEADERS = ['Reference', 'Applicant', 'ID number', 'District', 'Institution', 'Folder', 'Document or month', 'File name',
+  'File (link)', 'Uploaded by', 'Uploaded on'];
+var EMP_MAX_BYTES = 10 * 1024 * 1024;   // scanned contracts have many pages
 
 function headedSheet_(name, headers) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -2931,6 +2968,7 @@ function pool_(data, user) {
   var sel = selections_();
   var docs = documentChecks_();
   var contracts = contracts_();
+  var files = user.canUpload ? employeeFiles_() : null;
   var statusFilter = String(data.status || '');
   var docsFilter = String(data.docs || '');
   var groupFilter = { youth: 1, older: 1, women: 1, men: 1, pwd: 1 }[data.group] ? String(data.group) : '';
@@ -3050,6 +3088,8 @@ function pool_(data, user) {
         var c = contracts[it.ref], stage = it.elsewhere ? '' : contractStage_(c, s);
         return { stage: stage, by: stage ? c.by : '', on: stage ? c.on : '' };
       })(),
+      // Left out for anyone who may not see them (bank details).
+      files: files && it.status === 'Selected' && !it.elsewhere ? files[it.ref] || [] : undefined,
       docs: docs[it.ref] ? { id: docs[it.ref].id, results: docs[it.ref].results, note: docs[it.ref].note,
         by: docs[it.ref].by, on: docs[it.ref].on } : { id: '', results: '', note: '', by: '', on: '' }
     };
@@ -3063,6 +3103,8 @@ function pool_(data, user) {
       posts: inst.posts, onForm: !!inst.facility, takesFrom: inst.takesFrom, note: inst.note, sharesWith: sharesWith_(inst, allocs) },
     from: fromDistrict ? 'district' : source || 'institution',
     canSelect: !!user.canSelect,
+    canUpload: !!user.canUpload,
+    supportingKinds: EMP_SUPPORTING,
     targets: TARGETS,
     counts: counts,
     places: place.options(),
@@ -3368,6 +3410,154 @@ function contract_(data, user) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ---------- employee documents (contracts, bank details, attendance registers) ---------- */
+
+function withLock_(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+/** A folder remembered by its id, so that renaming or moving it in Drive does no harm. */
+function keptFolder_(key, name, parent) {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty(key);
+  if (id) {
+    try {
+      var existing = DriveApp.getFolderById(id);
+      if (!existing.isTrashed()) return existing;
+    } catch (err) { /* folder was removed: make a new one below */ }
+  }
+  var folder = parent().createFolder(name);
+  props.setProperty(key, folder.getId());
+  return folder;
+}
+
+/** One of the three employee document folders. Call with the script lock held. */
+function empFolder_(kind) {
+  return keptFolder_('empFolder:' + kind, EMP_FOLDERS[kind], function () {
+    return keptFolder_('empFolder:root', EMP_ROOT, function () {
+      var parents = DriveApp.getFileById(SpreadsheetApp.getActiveSpreadsheet().getId()).getParents();
+      return parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
+    });
+  });
+}
+
+function subFolder_(parent, name) {
+  var found = parent.getFoldersByName(name);
+  return found.hasNext() ? found.next() : parent.createFolder(name);
+}
+
+function driveId_(link) {
+  var m = /\/d\/([A-Za-z0-9_-]+)/.exec(link) || /[?&]id=([A-Za-z0-9_-]+)/.exec(link);
+  return m ? m[1] : '';
+}
+
+/** The files uploaded for each employee, by reference number, oldest first. */
+function employeeFiles_() {
+  var sheet = headedSheet_(EMP_SHEET, EMP_HEADERS);
+  var last = sheet.getLastRow();
+  var rows = last < 2 ? [] : sheet.getRange(2, 1, last - 1, EMP_HEADERS.length).getValues();
+  var kinds = {};
+  Object.keys(EMP_FOLDERS).forEach(function (k) { kinds[EMP_FOLDERS[k]] = k; });
+  var map = {};
+  rows.forEach(function (r) {
+    var ref = String(r[0]).trim(), kind = kinds[String(r[5]).trim()], id = driveId_(String(r[8]));
+    if (!ref || !kind || !id) return;
+    var on = r[10];
+    (map[ref] = map[ref] || []).push({ id: id, kind: kind, detail: String(r[6] || ''), by: String(r[9] || ''),
+      on: on instanceof Date ? Utilities.formatDate(on, TIME_ZONE, 'yyyy-MM-dd HH:mm') : String(on || '') });
+  });
+  return map;
+}
+
+/**
+ * The institution and selection of an employee whose documents this user may
+ * upload or open: someone Selected at an institution the user can see.
+ */
+function employeeFor_(data, user) {
+  if (!user.canUpload) {
+    return { message: 'You may not upload or open employee documents. Ask the administrator for upload access.' };
+  }
+  ensureAllocationTabs_();
+  var inst = null;
+  allocations_().forEach(function (a) { if (a.id === String(data.institution || '')) inst = a; });
+  if (!inst || !canSee_(user, inst.district)) return { message: 'That institution was not found. Refresh the page and try again.' };
+  var ref = String(data.ref || '').trim();
+  var s = selections_()[ref];
+  if (!s || s.status !== 'Selected' || s.institution !== inst.id) {
+    return { message: 'Documents can only be uploaded for someone who is Selected at ' + inst.name + '.' };
+  }
+  return { ref: ref, inst: inst, selection: s };
+}
+
+/**
+ * Saves one document of an employee to Drive: <folder> / <district> /
+ * <institution>, and lists it in the Employee Documents tab.
+ */
+function employeeUpload_(data, user) {
+  var bad = function (message) { return { ok: false, error: 'invalid', message: message }; };
+  var kind = String(data.kind || '');
+  if (!Object.prototype.hasOwnProperty.call(EMP_FOLDERS, kind)) return bad('Choose which document you are uploading.');
+  var detail = String(data.detail || '');
+  if (kind === 'contract') detail = '';
+  if (kind === 'supporting' && EMP_SUPPORTING.indexOf(detail) === -1) return bad('Choose what kind of supporting document it is.');
+  if (kind === 'register' && !/^20\d\d-(0[1-9]|1[0-2])$/.test(detail)) return bad('Choose the month of the attendance register.');
+  var doc = data.file;
+  if (!doc || typeof doc.data !== 'string' || !doc.data) return bad('Choose a file to upload.');
+  if (!Object.prototype.hasOwnProperty.call(FILE_TYPES, doc.type)) return bad('The document must be a PDF file or a photo (JPG or PNG).');
+  if (doc.data.length * 0.75 > EMP_MAX_BYTES + 3) return bad('The file is too big. It must be smaller than 10 MB.');
+  if (!/^[A-Za-z0-9+\/]+=*$/.test(doc.data)) return bad('The file could not be read. Please choose it again.');
+
+  var emp = employeeFor_(data, user);
+  if (emp.message) return bad(emp.message);
+  var sel = selectionsSheet_().getRange(emp.selection.row, 1, 1, 3).getValues()[0];
+  var applicant = String(sel[1]).replace(/^'/, '');
+  var earlier = (employeeFiles_()[emp.ref] || []).filter(function (f) { return f.kind === kind && f.detail === detail; }).length;
+  var part = function (t) { return String(t).replace(/[^A-Za-z0-9-]+/g, '_').replace(/^_+|_+$/g, ''); };
+  var name = [part(applicant).slice(0, 60), part(emp.ref), EMP_FILE_LABELS[kind]].concat(detail ? [part(detail)] : [])
+    .concat([earlier + 1]).join('_') + '.' + FILE_TYPES[doc.type];
+
+  // Only finding the folder needs the lock (so that it is not made twice); saving the file is slow.
+  var folder = withLock_(function () {
+    return subFolder_(subFolder_(empFolder_(kind), displayDistrict_(emp.inst.district)), emp.inst.name);
+  });
+  var file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(doc.data), doc.type, name));
+  var now = new Date(), by = user.name + ' (' + user.username + ')';
+  try {
+    withLock_(function () {
+      var sheet = headedSheet_(EMP_SHEET, EMP_HEADERS);
+      var row = sheet.getLastRow() + 1;
+      sheet.getRange(row, 1, 1, EMP_HEADERS.length - 1).setNumberFormat('@');
+      sheet.getRange(row, EMP_HEADERS.length).setNumberFormat('yyyy-mm-dd hh:mm');
+      sheet.getRange(row, 1, 1, EMP_HEADERS.length).setValues([[emp.ref, safeCell_(applicant), String(sel[2]).replace(/^'/, ''),
+        displayDistrict_(emp.inst.district), safeCell_(emp.inst.name), EMP_FOLDERS[kind], detail, name, file.getUrl(), safeCell_(by), now]]);
+      SpreadsheetApp.flush();
+    });
+  } catch (err) {
+    trash_({ file: file });   // never a file in Drive that is not on the list
+    throw err;
+  }
+  return { ok: true, file: { id: file.getId(), kind: kind, detail: detail, by: by,
+    on: Utilities.formatDate(now, TIME_ZONE, 'yyyy-MM-dd HH:mm') } };
+}
+
+/** Opens one uploaded employee document. Only files listed for that employee; every view is logged. */
+function employeeDocument_(data, user) {
+  var bad = function (message) { return { ok: false, error: 'invalid', message: message }; };
+  var emp = employeeFor_(data, user);
+  if (emp.message) return bad(emp.message);
+  var entry = (employeeFiles_()[emp.ref] || []).filter(function (f) { return f.id === String(data.file || ''); })[0];
+  if (!entry) return bad('That document was not found. Refresh the page and try again.');
+  var file;
+  try { file = DriveApp.getFileById(entry.id); } catch (err) { return bad('The document could not be found in Drive.'); }
+  if (file.isTrashed()) return bad('The document has been deleted from Drive.');
+  var blob = file.getBlob();
+  var applicant = String(selectionsSheet_().getRange(emp.selection.row, 2).getValues()[0][0]).replace(/^'/, '');
+  logDocumentView_(user, emp.ref, applicant, EMP_FOLDERS[entry.kind] + (entry.detail ? ': ' + entry.detail : ''));
+  return { ok: true, name: file.getName(), type: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
 }
 
 /**
