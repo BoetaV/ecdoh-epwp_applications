@@ -3263,6 +3263,57 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       num(c.at['Contract signed']) + ' signed and waiting for appointment'));
   }
 
+  // Documents received from the selected employees, as uploaded: people, not files.
+  function receivedCounts(list) {
+    var t = { contract: 0, toAppoint: 0, supporting: 0, bank: 0, register: 0, months: {}, by: {} };
+    list.forEach(function (i) {
+      var x = i.received;
+      if (!x) return;
+      ['contract', 'toAppoint', 'supporting', 'bank', 'register'].forEach(function (k) { t[k] += x[k]; });
+      Object.keys(x.months).forEach(function (m) { t.months[m] = (t.months[m] || 0) + x.months[m]; });
+      Object.keys(x.by).forEach(function (b) {
+        var u = t.by[b] = t.by[b] || { contract: 0, supporting: 0, register: 0 };
+        Object.keys(u).forEach(function (k) { u[k] += x.by[b][k]; });
+      });
+    });
+    return t;
+  }
+  function latestMonth(c) {
+    var m = Object.keys(c.months).sort().pop();
+    return m ? monthName(m) + ': ' + num(c.months[m]) + ' received' : 'None received yet';
+  }
+  function receivedKpis(kp, list, selected) {
+    if (!list.length) return;   // backend without these counts yet
+    var c = receivedCounts(list);
+    var row = document.createElement('div');
+    row.className = 'kpis contract-kpis';
+    row.setAttribute('aria-label', 'Documents received from the selected candidates');
+    kp.appendChild(row);
+    row.appendChild(kpi('Signed contracts returned', num(c.contract) + ' of ' + num(selected),
+      'Confirms the appointment' + (c.toAppoint ? '. ' + num(c.toAppoint) + ' not yet marked Appointed' : '')));
+    row.appendChild(kpi('Supporting documents submitted', num(c.supporting) + ' of ' + num(selected),
+      num(c.bank) + ' with bank confirmation or statement'));
+    row.appendChild(kpi('Attendance registers received', num(c.register) + ' of ' + num(selected), latestMonth(c)));
+  }
+  // Keeps the counts of the open institution right after an upload, without loading everything again.
+  function countReceived(r, f) {
+    var x = selInst.received, got = r.received;
+    if (!x || !got) return;
+    if (f.kind === 'contract') {
+      if (!got.contract) { x.contract++; if (r.contract.stage !== 'Appointed') x.toAppoint++; }
+      got.contract = true;
+    } else if (got[f.kind].indexOf(f.detail) === -1) {
+      if (!got[f.kind].length) x[f.kind]++;
+      got[f.kind].push(f.detail);
+      if (f.kind === 'register') x.months[f.detail] = (x.months[f.detail] || 0) + 1;
+      else if (/^Bank/.test(f.detail) && !got.bank) { got.bank = true; x.bank++; }
+    }
+    var u = x.by[f.by] = x.by[f.by] || { contract: 0, supporting: 0, register: 0 };
+    u[f.kind]++;
+    selChanged = true;
+    renderInstHead();
+  }
+
   function renderSel() {
     var out = selData;
     if (!out) return;
@@ -3294,6 +3345,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     kp.appendChild(kpi('Selected', num(selected), pct(selected, posts) + ' of the posts'));
     kp.appendChild(kpi('Still open', num(sum(out.institutions, 'open')), num(sum(out.institutions, 'reserve')) + ' on reserve'));
     contractKpis(kp, out.institutions.filter(function (i) { return i.contracts; }), selected);
+    receivedKpis(kp, out.institutions.filter(function (i) { return i.received; }), selected);
     $('sel-status').textContent = find ? list.length + ' of ' + out.institutions.length + ' institutions match "' + $('sel-find').value.trim() + '".' : '';
     renderScopeTargets(out, posts + kept);
 
@@ -4093,6 +4145,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         'Shortlisted, reserve and selected with both documents verified'));
     }
     contractKpis(kp, i.contracts ? [i] : [], i.selected);
+    receivedKpis(kp, i.received ? [i] : [], i.selected);
     var warn = $('sel-inst-warn');
     var shared = i.sharesWith && i.sharesWith.length ? i.sharesWith.join(', ') : '';
     var msg = '';
@@ -4468,7 +4521,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       mine.forEach(function (f) {
         var a = document.createElement('a');
         a.href = '#';
-        a.textContent = f.kind === 'register' ? monthName(f.detail) : f.detail || f.on.split(' at ')[0];
+        a.textContent = f.kind === 'register' ? monthName(f.detail) : f.detail || f.on.slice(0, 10);
         a.title = 'Uploaded by ' + f.by.replace(/ \(.*\)$/, '') + ', ' + f.on + '. Opens in a new tab.';
         a.addEventListener('click', function (e) {
           e.preventDefault();
@@ -4593,6 +4646,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             if (out && out.error === 'auth') return sessionEnded();
             if (!out || !out.ok) return finish(f.name + ': ' + ((out && out.message) || 'not uploaded. Try again.'));
             r.files.push(out.file);
+            countReceived(r, out.file);
             done++;
             next();
           }, function () { finish(f.name + ': no answer from the system. Refresh the list to see if it was saved before trying again.'); });
@@ -4678,6 +4732,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
           var cs = selInst.contracts;
           if (here && cs[here]) cs[here]--;
           if (stage) cs[stage] = (cs[stage] || 0) + 1;
+          if (selInst.received && r.received && r.received.contract) {
+            selInst.received.toAppoint += (here === 'Appointed' ? 1 : 0) - (stage === 'Appointed' ? 1 : 0);
+          }
           selChanged = true;
           r.contract = { stage: stage, by: stage ? out.by || '' : '', on: stage ? out.on || '' : '' };
           renderInstHead();
@@ -5256,6 +5313,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       'Where an institution with too few applicants draws applicants from a nearby facility, those who chose the institution itself had preference: someone drawn from the nearby facility could only be shortlisted, put on reserve or selected once every direct applicant had a status.',
       '"Not suitable" and "Withdrawn" required a reason. A selection that made the youth or women target unreachable required a reason for the target not being met.',
       'Only a candidate Selected at the institution could get a contract stage (Contract sent, Contract signed, Appointed), and a candidate with a contract stage could not be moved off Selected before the stage was set back to Not sent.',
+      'Signed contracts, supporting documents and attendance registers could only be uploaded for a candidate Selected at the institution, by staff with Upload or Selection access. Every upload is listed with who and when in the Employee Documents tab.',
       'Every change (status, document check, target reason, contract stage) is kept with who made it and when, in the Selections, Document Checks, Target Reasons, Contracts and Selection History tabs of the Google Sheet. The Applications master list is never changed by selection.'
   ];
   // Everyone who worked on the selection, what they did and where (from the Selection History).
@@ -5385,6 +5443,37 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   var CONTRACT_AUDIT_NOTE = 'Counts are cumulative: Contract sent includes those who have since signed or been appointed, and Contract signed ' +
     'includes those appointed. A contract stage only counts while the candidate is Selected at that institution.';
 
+  // Documents received from the selected candidates (people, not files).
+  function receivedAuditKpis(r, list, selected) {
+    if (!list.length) return;
+    var c = receivedCounts(list), of = ' of ' + num(selected);
+    r.kpis([
+      ['Signed contracts returned', num(c.contract) + of, c.toAppoint ? num(c.toAppoint) + ' not yet marked Appointed' : 'Confirms the appointment'],
+      ['Supporting documents', num(c.supporting) + of, 'Submitted at least one'],
+      ['Proof of bank account', num(c.bank) + of, 'Confirmation or statement'],
+      ['Attendance registers', num(c.register) + of, latestMonth(c)]
+    ]);
+  }
+  function receivedAuditRow(label, list, selected) {
+    var c = receivedCounts(list);
+    return [label, num(selected), num(c.contract), num(c.toAppoint), num(c.supporting), num(c.bank), num(c.register)];
+  }
+  // Registers per month and who uploaded the documents.
+  function receivedAuditTables(r, list, selected) {
+    var c = receivedCounts(list), months = Object.keys(c.months).sort(), by = Object.keys(c.by).sort();
+    if (months.length) {
+      r.table([['Attendance registers for', 50], ['Employees with a register', 25, 'right'], ['Selected now', 25, 'right']],
+        months.map(function (m) { return [monthName(m), num(c.months[m]), num(selected)]; }));
+    }
+    if (by.length) {
+      r.table([['Documents uploaded by', 40], ['Signed contracts', 20, 'right'], ['Supporting documents', 20, 'right'], ['Registers', 20, 'right']],
+        by.map(function (b) { var u = c.by[b]; return [b, num(u.contract), num(u.supporting), num(u.register)]; }));
+    }
+  }
+  var SUPPORTING_SHORT = { 'Bank account confirmation': 'Bank conf.', 'Bank statement': 'Statement', 'Other document': 'Other' };
+  var RECEIVED_AUDIT_NOTE = 'Documents uploaded to the system for candidates who are Selected now. A signed contract returned confirms the appointment. ' +
+    'Counts are people, not files; the uploads per staff member are files.';
+
   function buildScopeAudit(out, logo, who, people) {
     var t = targetsOf(out);
     var insts = out.institutions;
@@ -5412,6 +5501,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var withContracts = insts.filter(function (i) { return i.contracts; });
     var cAll = contractCounts(withContracts);
     contractAuditKpis(r, withContracts, sum('selected'));
+    var withReceived = insts.filter(function (i) { return i.received; });
+    var rAll = receivedCounts(withReceived);
+    receivedAuditKpis(r, withReceived, sum('selected'));
     r.table([['Stage', 40], ['Number', 15, 'right'], ['Notes', 45]], [
       ['Applications received', num(out.applicationsTotal || 0), ch.online !== undefined ? num(ch.online) + ' online, ' + num(ch.captured) + ' paper (captured or imported)' : ''],
       ['On the shortlist', num(sum('shortlisted') + sum('reserve') + sum('selected')), 'Everyone shortlisted, on reserve or selected (as on the system)'],
@@ -5425,6 +5517,10 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       ['Contract sent', num(cAll.reached['Contract sent']), 'Of the ' + num(sum('selected')) + ' selected (includes signed and appointed)'],
       ['Contract signed', num(cAll.reached['Contract signed']), 'Includes those appointed'],
       ['Appointed', num(cAll.reached.Appointed), '']
+    ] : []).concat(withReceived.length ? [
+      ['Signed contracts returned', num(rAll.contract), 'Confirms the appointment' + (rAll.toAppoint ? '; ' + num(rAll.toAppoint) + ' not yet marked Appointed' : '')],
+      ['Supporting documents submitted', num(rAll.supporting), num(rAll.bank) + ' with bank confirmation or statement'],
+      ['Attendance registers received', num(rAll.register), latestMonth(rAll)]
     ] : []));
 
     r.heading('2. EPWP national targets', 'Targets: ' + t.youth + '% youth (18 to 35), ' + t.women + '% women, ' + t.pwd +
@@ -5514,6 +5610,28 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       }));
     }
 
+    if (withReceived.length) {
+      var rCols = [['', 30], ['Selected', 10, 'right'], ['Returned', 11, 'right'], ['To appoint', 12, 'right'],
+        ['Supporting', 13, 'right'], ['Bank', 11, 'right'], ['Registers', 13, 'right']];
+      r.heading(sec++ + '. Documents received from the selected candidates', RECEIVED_AUDIT_NOTE +
+        ' Returned: signed contracts returned. To appoint: returned but not yet marked Appointed. Supporting: at least one supporting document. ' +
+        'Bank: bank account confirmation or statement. Registers: at least one attendance register.');
+      if (names.length > 1) {
+        var rdCols = rCols.slice();
+        rdCols[0] = ['District', 30];
+        r.table(rdCols, names.map(function (nm) {
+          var di = withReceived.filter(function (i) { return i.district === nm; });
+          return receivedAuditRow(nm, di, di.reduce(function (t, i) { return t + i.selected; }, 0));
+        }));
+      }
+      var riCols = rCols.slice();
+      riCols[0] = ['Institution (with someone selected)', 30];
+      r.table(riCols, withReceived.filter(function (i) { return i.selected; }).map(function (i) {
+        return receivedAuditRow(i.name + (names.length > 1 ? ' (' + i.district.replace(/ District$| Metro$/, '') + ')' : ''), [i], i.selected);
+      }));
+      receivedAuditTables(r, withReceived, sum('selected'));
+    }
+
     var reasons = reasonRows(insts);
     r.heading(sec++ + '. Reasons targets were not met');
     r.table([['District', 13], ['Institution', 17], ['Target', 12], ['Reason', 32], ['Given by', 12], ['On', 14]], reasons);
@@ -5545,6 +5663,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       ['Documents verified', (i.verified || 0) + ' of ' + (i.active || 0), 'Of everyone shortlisted or chosen']
     ]);
     contractAuditKpis(r, i.contracts ? [i] : [], i.selected);
+    receivedAuditKpis(r, i.received ? [i] : [], i.selected);
     r.heading('2. EPWP national targets', 'Targets: ' + t.youth + '% youth (18 to 35), ' + t.women + '% women, ' + t.pwd +
       '% persons with disabilities, each rounded up to whole people for the posts here.');
     var crit = instCriteria(i, haveFromRows(decided));
@@ -5579,6 +5698,19 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       });
     r.para('Docs: V verified, M missing, - not checked. Groups: Y youth, W woman, D person with a disability.' +
       (hasContracts ? ' Contract: Sent, Signed, Appointed or Not sent.' : '') + ' The full history of each decision (who and when) is in the Selection History tab.', 8, r.C.muted);
+    var chosen = decided.filter(function (x) { return x.status === 'Selected' && x.received; });
+    if (chosen.length) {
+      r.heading(++n + '. Documents received from the selected candidates', RECEIVED_AUDIT_NOTE +
+        ' Registers: the number of months received and the latest one. Every document is listed in the Employee Documents tab.');
+      r.table([['Reference', 22], ['Applicant', 16], ['Contract stage', 13], ['Contract', 10], ['Supporting documents', 22], ['Registers', 17]],
+        chosen.map(function (x) {
+          var g = x.received;
+          return [x.ref, x.name + ' ' + x.surname, (x.contract && x.contract.stage) || 'Not sent', g.contract ? 'Returned' : 'Not yet',
+            g.supporting.map(function (d) { return SUPPORTING_SHORT[d] || d; }).join(', ') || 'Not yet',
+            g.register.length ? g.register.length + ', last ' + monthName(g.register.slice().sort().pop()).replace(/^(\w{3})\w*/, '$1') : 'Not yet'];
+        }), function (ri, ci, v) { return ci < 3 ? null : v === 'Not yet' ? '#b26a00' : ci === 3 ? '#0a6b3d' : null; });
+      receivedAuditTables(r, i.received ? [i] : [], i.selected);
+    }
     peopleSection(r, (n + 1) + '. People who worked on the selection', people, true);
 
     controlsSection(r);

@@ -650,9 +650,17 @@ hold ID numbers and bank details.
 
 Every upload is listed in the **Employee Documents** tab (who, when, link), and
 every document opened on the website is logged in **Document Views**. Downloads
-straight from Drive are not in that log. To remove a wrong upload, delete the
-file in Drive and its row in the Employee Documents tab. Uploading does not
-change the contract stage.
+straight from Drive are not in that log.
+
+**Counts.** The Selection screen has a card each for signed contracts returned
+(this confirms the appointment), supporting documents submitted and attendance
+registers received, counted in people who are Selected now. The audit reports
+show the same per district, institution and month, and per person in the report
+of one institution.
+
+To remove a wrong upload, delete the file in Drive and its row in the Employee Documents tab. Uploading does not
+change the contract stage: the card shows how many returned contracts are not yet
+marked Appointed.
 
 ## Finding the supporting documents
 

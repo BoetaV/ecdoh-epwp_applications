@@ -2823,7 +2823,7 @@ function selectionScope_(data, user) {
 function institutions_(data, user) {
   ensureAllocationTabs_();
   var district = selectionScope_(data, user);
-  var key = 'inst4:' + dataVersion_() + ':' + ALLOCATIONS_VERSION + ':' + (user.provincial ? 'P' : 'D:' + user.districtCode) +
+  var key = 'inst5:' + dataVersion_() + ':' + ALLOCATIONS_VERSION + ':' + (user.provincial ? 'P' : 'D:' + user.districtCode) +
     ':' + (district || 'all');
   var out = cacheGet_(key);
   if (!out) {
@@ -2843,11 +2843,13 @@ function computeInstitutions_(district, user) {
     if (!inScope(a.district)) return;
     stats[a.id] = { applications: 0, drawn: 0, online: 0, captured: 0, women: 0, youth: 0, disabled: 0, Shortlisted: 0, Selected: 0, Reserve: 0,
       'Not suitable': 0, Withdrawn: 0, active: 0, verified: 0, activeOnline: 0, activeCaptured: 0, contracts: {},
+      received: { contract: 0, toAppoint: 0, supporting: 0, bank: 0, register: 0, months: {}, by: {} },
       groups: { Shortlisted: emptyGroups_(), Selected: emptyGroups_(), Reserve: emptyGroups_() } };
   });
   var sel = selections_();
   var docs = documentChecks_();
   var contracts = contracts_();
+  var files = employeeFiles_();
   var reasons = targetReasons_();
   var groupsByRef = {}, paperByRef = {};
   var appGroups = emptyGroups_(), appByDistrict = {}, appChannel = { online: 0, captured: 0 };
@@ -2902,6 +2904,18 @@ function computeInstitutions_(district, user) {
     st[s.status]++;
     var stage = contractStage_(contracts[ref], s);
     if (stage) st.contracts[stage] = (st.contracts[stage] || 0) + 1;
+    if (s.status === 'Selected' && files[ref]) {
+      var got = received_(files[ref]), rc = st.received;
+      if (got.contract) { rc.contract++; if (stage !== 'Appointed') rc.toAppoint++; }
+      if (got.supporting.length) rc.supporting++;
+      if (got.bank) rc.bank++;
+      if (got.register.length) rc.register++;
+      got.register.forEach(function (m) { rc.months[m] = (rc.months[m] || 0) + 1; });
+      files[ref].forEach(function (f) {
+        var u = rc.by[f.by] = rc.by[f.by] || { contract: 0, supporting: 0, register: 0 };
+        u[f.kind]++;
+      });
+    }
     if (SEL_ACTIVE[s.status]) {
       st.active++;
       if (paperByRef[ref]) st.activeCaptured++; else if (paperByRef[ref] === false) st.activeOnline++;
@@ -2920,7 +2934,8 @@ function computeInstitutions_(district, user) {
       women: st.women, youth: st.youth, disabled: st.disabled,
       shortlisted: st.Shortlisted, selected: st.Selected, reserve: st.Reserve, notSuitable: st['Not suitable'],
       withdrawn: st.Withdrawn, open: Math.max(0, a.posts - st.Selected), active: st.active, verified: st.verified,
-      groups: st.groups, reasons: publicReasons_(reasons[a.id]), contracts: st.contracts
+      groups: st.groups, reasons: publicReasons_(reasons[a.id]), contracts: st.contracts,
+      received: st.received
     };
   });
   list.sort(function (x, y) { return x.district < y.district ? -1 : x.district > y.district ? 1 : x.name < y.name ? -1 : 1; });
@@ -2968,7 +2983,7 @@ function pool_(data, user) {
   var sel = selections_();
   var docs = documentChecks_();
   var contracts = contracts_();
-  var files = user.canUpload ? employeeFiles_() : null;
+  var files = employeeFiles_();
   var statusFilter = String(data.status || '');
   var docsFilter = String(data.docs || '');
   var groupFilter = { youth: 1, older: 1, women: 1, men: 1, pwd: 1 }[data.group] ? String(data.group) : '';
@@ -3089,7 +3104,9 @@ function pool_(data, user) {
         return { stage: stage, by: stage ? c.by : '', on: stage ? c.on : '' };
       })(),
       // Left out for anyone who may not see them (bank details).
-      files: files && it.status === 'Selected' && !it.elsewhere ? files[it.ref] || [] : undefined,
+      files: user.canUpload && it.status === 'Selected' && !it.elsewhere ? files[it.ref] || [] : undefined,
+      // Only which documents were received, for the audit report: everyone may see that.
+      received: it.status === 'Selected' && !it.elsewhere ? received_(files[it.ref]) : undefined,
       docs: docs[it.ref] ? { id: docs[it.ref].id, results: docs[it.ref].results, note: docs[it.ref].note,
         by: docs[it.ref].by, on: docs[it.ref].on } : { id: '', results: '', note: '', by: '', on: '' }
     };
@@ -3473,6 +3490,18 @@ function employeeFiles_() {
   return map;
 }
 
+/** Which documents of one employee were received: the signed contract, kinds of supporting documents, register months. */
+function received_(list) {
+  var got = { contract: false, supporting: [], bank: false, register: [] };
+  (list || []).forEach(function (f) {
+    if (f.kind === 'contract') { got.contract = true; return; }
+    if (got[f.kind].indexOf(f.detail) === -1) got[f.kind].push(f.detail);
+    if (f.kind === 'supporting' && /^Bank/.test(f.detail)) got.bank = true;
+  });
+  got.register.sort();
+  return got;
+}
+
 /**
  * The institution and selection of an employee whose documents this user may
  * upload or open: someone Selected at an institution the user can see.
@@ -3535,6 +3564,7 @@ function employeeUpload_(data, user) {
       sheet.getRange(row, 1, 1, EMP_HEADERS.length).setValues([[emp.ref, safeCell_(applicant), String(sel[2]).replace(/^'/, ''),
         displayDistrict_(emp.inst.district), safeCell_(emp.inst.name), EMP_FOLDERS[kind], detail, name, file.getUrl(), safeCell_(by), now]]);
       SpreadsheetApp.flush();
+      bumpData_();
     });
   } catch (err) {
     trash_({ file: file });   // never a file in Drive that is not on the list
