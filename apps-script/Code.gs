@@ -111,7 +111,13 @@ var HEADERS = ['Timestamp', 'Reference'].concat(FIELDS).concat(['Consent'])
 // account request and its approval.
 var USER_HEADERS = ['Username', 'Full name', 'District', 'Active', 'Password hash', 'Salt', 'Last sign-in',
   'Title', 'Persal number', 'Job title', 'Office', 'Work phone', 'Cellphone', 'Email',
-  'Requested on', 'Paper form received', 'Approved by', 'Approved on', 'Selection access', 'Upload access'];
+  'Requested on', 'Paper form received', 'Approved by', 'Approved on', 'Selection access', 'Upload access',
+  'Local municipality', 'Institution', 'User admin'];
+// Every change made to an account on the website's Users page (approve, decline, reset, rights), for audit.
+var USER_LOG_SHEET = 'User Accounts Log';
+var USER_LOG_HEADERS = ['Timestamp', 'By', 'Username', 'Action', 'Detail'];
+// The website address of the Users page, where the user administrators deal with account requests.
+var USERS_PAGE = 'https://boetav.github.io/ecdoh-epwp_applications/#users';
 var UCOL = {};
 USER_HEADERS.forEach(function (h, i) { UCOL[h] = i + 1; });
 var PENDING = 'Pending';
@@ -1444,10 +1450,38 @@ var MOVE_TO_CHRIS_HANI = {
 };
 
 var SELECTION_PHONES = { id: 'selection-phones-2026-11-30' };
+var USER_ADMINS = { id: 'user-admins-2026-12-18', usernames: ['nangamso.vukubi', 'viwe.makonco'] };
 var CORRECTIONS = [
   { id: MOVE_TO_CHRIS_HANI.id, run: function () { return moveToChrisHani_(MOVE_TO_CHRIS_HANI); } },
-  { id: SELECTION_PHONES.id, run: function () { return fillSelectionPhones_(); } }
+  { id: SELECTION_PHONES.id, run: function () { return fillSelectionPhones_(); } },
+  { id: USER_ADMINS.id, run: function () { return setUserAdmins_(USER_ADMINS); } }
 ];
+
+/** The first user administrators: provincial users who manage the accounts on the website's Users page. */
+function setUserAdmins_(c) {
+  var sheet = getUsersSheet_(), now = new Date(), log = [], done = [];
+  var last = sheet.getLastRow();
+  var rows = last < 2 ? [] : sheet.getRange(2, 1, last - 1, USER_HEADERS.length).getDisplayValues();
+  c.usernames.forEach(function (name) {
+    var at = -1;
+    rows.forEach(function (r, i) { if (String(r[0]).trim().toLowerCase() === name) at = i; });
+    var why = 'User administrator for the Users page on the website';
+    if (at === -1) { log.push([now, c.id, USERS_SHEET, name, 'User admin', '', '', 'Not done: there is no user ' + name]); return; }
+    if (String(rows[at][UCOL.District - 1]).trim().toLowerCase() !== PROVINCIAL.toLowerCase()) {
+      log.push([now, c.id, USERS_SHEET, name, 'User admin', '', '', 'Not done: ' + name + ' is not a provincial user']);
+      return;
+    }
+    sheet.getRange(at + 2, UCOL['User admin']).setValue('Yes');
+    log.push([now, c.id, USERS_SHEET, name, 'User admin', String(rows[at][UCOL['User admin'] - 1] || ''), 'Yes', why]);
+    done.push(name);
+  });
+  var cs = headedSheet_(CORRECTIONS_SHEET, CORRECTIONS_HEADERS);
+  var start = cs.getLastRow() + 1;
+  cs.getRange(start, 1, log.length, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  cs.getRange(start, 1, log.length, CORRECTIONS_HEADERS.length).setValues(log);
+  SpreadsheetApp.flush();
+  return { admins: done };
+}
 
 function applyCorrections_() {
   var props = PropertiesService.getScriptProperties();
@@ -1596,7 +1630,7 @@ function doGet() {
   // "uploads" and "capture" tell the website which features this version has.
   return json_({ ok: true, service: 'EPWP general worker applications', uploads: true, capture: true, accountRequests: true,
     download: true, dashboard: true, selection: true, verification: true, documents: true, contracts: true, employeeDocuments: true,
-    appointed: true, bulkContracts: true, contractPacks: true, removeUploads: true });
+    appointed: true, bulkContracts: true, contractPacks: true, removeUploads: true, userAdmin: true });
 }
 
 function doPost(e) {
@@ -1614,6 +1648,11 @@ function doPost(e) {
     switch (data.action) {
       case 'login': return json_(login_(data));
       case 'request-account': return json_(requestAccount_(data));
+      case 'places': return json_({ ok: true, districts: placeList_() });
+      case 'users': return json_(usersList_(data, sessionUser_(data.token)));
+      case 'user-decide': return json_(userDecide_(data, sessionUser_(data.token)));
+      case 'user-reset': return json_(userReset_(data, sessionUser_(data.token)));
+      case 'user-update': return json_(userUpdate_(data, sessionUser_(data.token)));
       case 'logout': return json_(logout_(data));
       case 'lookup': return json_(lookup_(data));
       case 'capture': return json_(saveApplication_(data, sessionUser_(data.token)));
@@ -1834,6 +1873,9 @@ function login_(data) {
     provincial: user.provincial,
     canSelect: !!user.canSelect,
     canUpload: !!user.canUpload,
+    institution: user.institution,
+    userAdmin: !!user.userAdmin,
+    pendingUsers: user.userAdmin ? pendingCount_() : 0,
     districts: DISTRICTS.map(function (d) { return { code: d[0], name: d[1] }; }),
     username: user.username,
     expires: Date.now() + SESSION_SECONDS * 1000
@@ -1857,7 +1899,9 @@ function requestAccount_(data) {
     email: text(data.Email, 120),
     access: text(data.Access, 40),
     username: text(data.Username, 40).toLowerCase(),
-    password: String(data.Password || '')
+    password: String(data.Password || ''),
+    local: text(data.Local, 80),
+    institution: text(data.Institution, 120)
   };
   var bad = function (message) { return { ok: false, error: 'invalid', message: message }; };
   if (['Mr', 'Ms', 'Mrs', 'Dr'].indexOf(r.title) === -1) return bad('Choose your title.');
@@ -1870,6 +1914,11 @@ function requestAccount_(data) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email)) return bad('Enter a valid email address.');
   var access = r.access.toLowerCase() === PROVINCIAL.toLowerCase() ? PROVINCIAL : displayDistrict_(districtCode_(r.access));
   if (!access) return bad('Choose the district you capture for.');
+  if (access === PROVINCIAL) { r.local = ''; r.institution = ''; }
+  else if (data.Local !== undefined) {   // the form of an earlier version did not ask for these
+    var place = checkPlace_(districtCode_(access), r.local, r.institution);
+    if (place) return bad(place);
+  }
   if (!/^[a-z0-9._-]{3,40}$/.test(r.username)) return bad('The username can only use letters, numbers, dots or dashes (3 to 40, no spaces).');
   if (r.password.length < MIN_PASSWORD) return bad('The password must have at least ' + MIN_PASSWORD + ' characters.');
   if (r.password.toLowerCase().indexOf(r.username) !== -1) return bad('The password may not contain your username.');
@@ -1895,7 +1944,8 @@ function requestAccount_(data) {
       'Password hash': hashPassword_(r.password, salt), 'Salt': salt,
       'Title': r.title, 'Persal number': safeCell_(r.persal), 'Job title': safeCell_(r.job),
       'Office': safeCell_(r.office), 'Work phone': r.work, 'Cellphone': r.cell, 'Email': safeCell_(r.email),
-      'Requested on': new Date(), 'Paper form received': 'No'
+      'Requested on': new Date(), 'Paper form received': 'No',
+      'Local municipality': safeCell_(r.local), 'Institution': safeCell_(r.institution)
     });
     SpreadsheetApp.flush();
   } finally {
@@ -1906,26 +1956,37 @@ function requestAccount_(data) {
   return { ok: true, username: r.username };
 }
 
-/** Emails the administrator about a new account request. Never stops the request. */
+/** Emails the spreadsheet owner and the user administrators about a new account request. Never stops the request. */
 function notifyAdmin_(r, access) {
   try {
-    var to = ADMIN_EMAIL || Session.getEffectiveUser().getEmail();
-    if (!to) return;
-    MailApp.sendEmail(to, 'EPWP: new capturer account request from ' + r.first + ' ' + r.surname,
-      'A new capturer account has been requested on the EPWP applications system.\n\n' +
+    var to = userAdminEmails_();
+    if (!to.length) return;
+    MailApp.sendEmail(to.join(','), 'EPWP: new account request from ' + r.first + ' ' + r.surname,
+      'A new account has been requested on the EPWP system.\n\n' +
       'Name: ' + r.title + ' ' + r.first + ' ' + r.surname + '\n' +
       'Username: ' + r.username + '\n' +
-      'Access requested: ' + access + '\n' +
+      'District: ' + access + '\n' +
+      (r.local ? 'Local municipality: ' + r.local + '\n' : '') +
+      (access !== PROVINCIAL ? 'Institution: ' + (r.institution || 'District office (all institutions)') + '\n' : '') +
       'Persal number: ' + r.persal + '\n' +
       'Job title: ' + r.job + '\n' +
       'Office: ' + r.office + '\n' +
       'Cellphone: ' + r.cell + '\n' +
       'Email: ' + r.email + '\n\n' +
-      'When the signed paper Capturer Registration Form has been received, open the spreadsheet and choose ' +
-      'EPWP > Approve account requests.\n\n' + SpreadsheetApp.getActiveSpreadsheet().getUrl());
+      'When the signed paper registration form has been received, approve it on the Users page: ' + USERS_PAGE + '\n' +
+      'The person gets an email as soon as it is approved.');
   } catch (err) {
     console.error(err);
   }
+}
+
+/** The spreadsheet owner (or ADMIN_EMAIL) and every active user administrator with an email address. */
+function userAdminEmails_() {
+  var list = [];
+  var add = function (e) { e = String(e || '').trim(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && list.indexOf(e.toLowerCase()) === -1) list.push(e.toLowerCase()); };
+  try { add(ADMIN_EMAIL || Session.getEffectiveUser().getEmail()); } catch (err) { /* ignore */ }
+  userRows_().forEach(function (u) { if (u.admin && u.status === 'Yes') add(u.email); });
+  return list;
 }
 
 function logout_(data) {
@@ -1967,7 +2028,7 @@ function getUsersSheet_() {
       .requireValueInList([PENDING, 'Yes', 'No'], true).setAllowInvalid(false).build());
     sheet.getRange(2, UCOL['Paper form received'], rows, 1).setDataValidation(SpreadsheetApp.newDataValidation()
       .requireValueInList(['Yes', 'No'], true).setAllowInvalid(false).build());
-    ['Selection access', 'Upload access'].forEach(function (h) {
+    ['Selection access', 'Upload access', 'User admin'].forEach(function (h) {
       sheet.getRange(2, UCOL[h], rows, 1).setDataValidation(SpreadsheetApp.newDataValidation()
         .requireValueInList(['Yes', 'No'], true).setAllowInvalid(false).build());
     });
@@ -1997,7 +2058,12 @@ function findUser_(username) {
         salt: rows[i][UCOL.Salt - 1],
         canSelect: yes('Selection access'),
         // Employee documents (signed contracts, bank details, attendance registers): HR and the uploaders.
-        canUpload: yes('Upload access') || yes('Selection access')
+        canUpload: yes('Upload access') || yes('Selection access'),
+        // Only for a district user who works at one institution: they see and upload for that institution only.
+        local: String(rows[i][UCOL['Local municipality'] - 1] || '').trim(),
+        institution: access.toLowerCase() === PROVINCIAL.toLowerCase() ? '' : String(rows[i][UCOL.Institution - 1] || '').trim(),
+        // Manages the accounts on the website's Users page. Provincial users only.
+        userAdmin: yes('User admin') && access.toLowerCase() === PROVINCIAL.toLowerCase()
       };
     }
   }
@@ -2028,6 +2094,197 @@ function newPassword_() {
     parts.push(part);
   }
   return parts.join('-');
+}
+
+/* =====================================================================
+ * Users page on the website: the user administrators (provincial users
+ * with "User admin" = Yes) approve or decline account requests, reset
+ * passwords, switch accounts off and on, and set the upload right. Every
+ * change is in the "User Accounts Log" tab. Selection access and user
+ * administration are only given in the Sheet, by the system owner.
+ * ===================================================================== */
+
+/** Districts, their local municipalities and the institutions with posts in each, for the account forms. */
+function placeList_() {
+  ensureAllocationTabs_();
+  var allocs = allocations_();
+  return DISTRICTS.map(function (d) {
+    var locals = Object.keys(UNITS[d[0]] || {});
+    allocs.forEach(function (a) { if (a.district === d[0] && a.local && locals.indexOf(a.local) === -1) locals.push(a.local); });
+    locals.sort();
+    return { code: d[0], name: d[1], locals: locals.map(function (l) {
+      return { name: l, institutions: allocs.filter(function (a) { return a.district === d[0] && a.local === l; })
+        .map(function (a) { return a.name; }).sort() };
+    }) };
+  });
+}
+
+/** '' when the local municipality and institution (or '' for the district office) belong to the district, else what is wrong. */
+function checkPlace_(code, local, institution) {
+  var d = placeList_().filter(function (x) { return x.code === code; })[0];
+  if (!d) return 'Choose the district.';
+  var l = d.locals.filter(function (x) { return x.name === local; })[0];
+  if (!l) return 'Choose the local municipality where you work.';
+  if (institution && l.institutions.indexOf(institution) === -1) return 'Choose the institution (facility) where you work.';
+  return '';
+}
+
+/** Every account, as shown on the Users page (never the password hash). */
+function userRows_() {
+  var sheet = getUsersSheet_();
+  var last = sheet.getLastRow();
+  var rows = last < 2 ? [] : sheet.getRange(2, 1, last - 1, USER_HEADERS.length).getDisplayValues();
+  var yes = function (v) { return /^(yes|y|true)$/i.test(String(v || '').trim()); };
+  return rows.map(function (r, i) {
+    var get = function (h) { return String(r[UCOL[h] - 1] || '').trim(); };
+    var access = get('District');
+    var status = get('Active');
+    return {
+      row: i + 2, username: get('Username').toLowerCase(), name: get('Full name'), title: get('Title'), access: access,
+      provincial: access.toLowerCase() === PROVINCIAL.toLowerCase(), local: get('Local municipality'), institution: get('Institution'),
+      status: status === PENDING ? PENDING : yes(status) ? 'Yes' : 'No', persal: get('Persal number'), job: get('Job title'),
+      office: get('Office'), work: get('Work phone'), cell: get('Cellphone'), email: get('Email'), requestedOn: get('Requested on'),
+      paperForm: get('Paper form received'), approvedBy: get('Approved by'), approvedOn: get('Approved on'),
+      lastSignIn: get('Last sign-in'), selection: yes(get('Selection access')), upload: yes(get('Upload access')),
+      admin: yes(get('User admin')) && access.toLowerCase() === PROVINCIAL.toLowerCase()
+    };
+  }).filter(function (u) { return u.username; });
+}
+
+function pendingCount_() {
+  try { return userRows_().filter(function (u) { return u.status === PENDING; }).length; } catch (err) { return 0; }
+}
+
+function notUserAdmin_(user) {
+  return user.userAdmin ? null : { ok: false, error: 'forbidden', message: 'Only the provincial user administrators can manage user accounts.' };
+}
+
+function logUserChange_(user, username, action, detail) {
+  var sheet = headedSheet_(USER_LOG_SHEET, USER_LOG_HEADERS);
+  var r = sheet.getLastRow() + 1;
+  sheet.getRange(r, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  sheet.getRange(r, 1, 1, USER_LOG_HEADERS.length).setValues([[new Date(), safeCell_(user.name + ' (' + user.username + ')'),
+    username, action, safeCell_(detail)]]);
+}
+
+/** The Users page: every account, requests waiting first. */
+function usersList_(data, user) {
+  var no = notUserAdmin_(user);
+  if (no) return no;
+  var list = userRows_().map(function (u) { delete u.row; return u; });
+  return { ok: true, users: list, pending: list.filter(function (u) { return u.status === PENDING; }).length,
+    me: user.username, places: placeList_() };
+}
+
+/** Approves or declines an account request. Approving needs the signed paper form. The person is emailed. */
+function userDecide_(data, user) {
+  var no = notUserAdmin_(user);
+  if (no) return no;
+  var bad = function (message) { return { ok: false, error: 'invalid', message: message }; };
+  var approve = data.approve === true;
+  if (approve && data.paperForm !== true) return bad('Tick that the signed paper registration form, approved by the supervisor, was received.');
+  var reason = String(data.reason || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  var name = String(data.username || '').trim().toLowerCase();
+  var u = withLock_(function () {
+    var t = userRows_().filter(function (x) { return x.username === name; })[0];
+    if (!t) return { message: 'There is no request from ' + name + '. Refresh the page.' };
+    if (t.status !== PENDING) return { message: 'The request of ' + t.name + ' was already dealt with. Refresh the page.' };
+    var sheet = getUsersSheet_(), set = function (h, v) { sheet.getRange(t.row, UCOL[h]).setValue(v); };
+    set('Active', approve ? 'Yes' : 'No');
+    set('Paper form received', approve ? 'Yes' : t.paperForm || 'No');
+    set('Approved by', safeCell_(user.name + ' (' + user.username + ')' + (approve ? '' : ' (declined)')));
+    sheet.getRange(t.row, UCOL['Approved on']).setNumberFormat('yyyy-mm-dd hh:mm').setValue(new Date());
+    if (approve) {
+      set('Upload access', data.upload === false ? 'No' : 'Yes');
+      if (!t.selection) set('Selection access', 'No');
+    }
+    logUserChange_(user, name, approve ? 'Approved' : 'Declined', approve ?
+      'Signed paper form received. Upload access: ' + (data.upload === false ? 'No' : 'Yes') : reason || 'No reason given');
+    SpreadsheetApp.flush();
+    return t;
+  });
+  if (u.message) return bad(u.message);
+  var emailed = false;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email)) {
+    try {
+      MailApp.sendEmail(u.email, approve ? 'EPWP: your account has been approved' : 'EPWP: your account request',
+        'Dear ' + u.name + ',\n\n' + (approve ?
+          'Your EPWP account has been approved. Sign in at ' + SIGN_IN_PAGE + ' with your username "' + u.username +
+          '" and the password you chose when you asked for the account.\n\nKeep your password secret, and keep applicants\' ' +
+          'personal information confidential (POPIA).' :
+          'Your request for an EPWP account (username "' + u.username + '") was not approved.' + (reason ? '\n\nReason: ' + reason : '') +
+          '\n\nContact your EPWP District Coordinator if you have questions.') +
+        '\n\nEPWP, Eastern Cape Department of Health');
+      emailed = true;
+    } catch (err) { console.error(err); }
+  }
+  return { ok: true, emailed: emailed, email: u.email };
+}
+
+/** A new password for someone who forgot theirs, shown once to the administrator. Also unlocks the account. */
+function userReset_(data, user) {
+  var no = notUserAdmin_(user);
+  if (no) return no;
+  var bad = function (message) { return { ok: false, error: 'invalid', message: message }; };
+  var name = String(data.username || '').trim().toLowerCase();
+  var t = userRows_().filter(function (x) { return x.username === name; })[0];
+  if (!t) return bad('There is no user ' + name + '. Refresh the page.');
+  if (t.status === PENDING) return bad('Approve or decline the request first.');
+  if (t.admin && name !== user.username) return bad('The password of another user administrator can only be reset in the Sheet, by the system owner.');
+  var password = newPassword_(), salt = Utilities.getUuid();
+  withLock_(function () {
+    getUsersSheet_().getRange(t.row, UCOL['Password hash'], 1, 2).setValues([[hashPassword_(password, salt), salt]]);
+    logUserChange_(user, name, 'Password reset', 'New password given to the user by ' + user.name);
+    SpreadsheetApp.flush();
+  });
+  CacheService.getScriptCache().remove('fail:' + name);
+  return { ok: true, password: password, username: name };
+}
+
+/**
+ * Changes an account: switched on or off, upload access, selection access taken away (it is only
+ * given in the Sheet), district, local municipality and institution. Not for user administrators.
+ */
+function userUpdate_(data, user) {
+  var no = notUserAdmin_(user);
+  if (no) return no;
+  var bad = function (message) { return { ok: false, error: 'invalid', message: message }; };
+  var name = String(data.username || '').trim().toLowerCase();
+  if (name === user.username) return bad('You cannot change your own account here.');
+  var out = withLock_(function () {
+    var t = userRows_().filter(function (x) { return x.username === name; })[0];
+    if (!t) return { message: 'There is no user ' + name + '. Refresh the page.' };
+    if (t.status === PENDING) return { message: 'Approve or decline the request first.' };
+    if (t.admin) return { message: 'A user administrator can only be changed in the Sheet, by the system owner.' };
+    var want = {
+      'Active': data.active === undefined ? t.status : data.active === true ? 'Yes' : 'No',
+      'Upload access': data.upload === undefined ? (t.upload ? 'Yes' : 'No') : data.upload === true ? 'Yes' : 'No',
+      'Selection access': t.selection && data.selection === false ? 'No' : (t.selection ? 'Yes' : 'No'),
+      'District': t.access, 'Local municipality': t.local, 'Institution': t.institution
+    };
+    if (data.access !== undefined && !t.provincial) {
+      var access = displayDistrict_(districtCode_(data.access));
+      if (!access) return { message: 'Choose the district.' };
+      var local = String(data.local || '').trim(), inst = String(data.institution || '').trim();
+      var wrong = checkPlace_(districtCode_(access), local, inst);
+      if (wrong) return { message: wrong };
+      want.District = access; want['Local municipality'] = local; want.Institution = inst;
+    }
+    var was = { 'Active': t.status, 'Upload access': t.upload ? 'Yes' : 'No', 'Selection access': t.selection ? 'Yes' : 'No',
+      'District': t.access, 'Local municipality': t.local, 'Institution': t.institution };
+    var changes = [], sheet = getUsersSheet_();
+    Object.keys(want).forEach(function (h) {
+      if (String(want[h]) === String(was[h])) return;
+      sheet.getRange(t.row, UCOL[h]).setValue(safeCell_(want[h]));
+      changes.push(h + ': ' + (was[h] || '(none)') + ' > ' + (want[h] || (h === 'Institution' ? 'District office' : '(none)')));
+    });
+    if (!changes.length) return { unchanged: true };
+    logUserChange_(user, name, 'Changed', changes.join('; '));
+    SpreadsheetApp.flush();
+    return { changes: changes };
+  });
+  if (out.message) return bad(out.message);
+  return { ok: true, unchanged: !!out.unchanged, changes: out.changes || [] };
 }
 
 /* =====================================================================
@@ -3532,7 +3789,8 @@ function contract_(data, user) {
 function appointed_(data, user) {
   ensureAllocationTabs_();
   var district = selectionScope_(data, user);
-  var key = 'appt1:' + dataVersion_() + ':' + ALLOCATIONS_VERSION + ':' + (district || 'all') + ':' + (user.canUpload ? 'U' : '-');
+  var key = 'appt1:' + dataVersion_() + ':' + ALLOCATIONS_VERSION + ':' + (district || 'all') + ':' + (user.canUpload ? 'U' : '-') +
+    ':' + (user.provincial ? '' : user.institution);
   var out = cacheGet_(key);
   if (!out) {
     out = computeAppointed_(district, user);
@@ -3541,12 +3799,17 @@ function appointed_(data, user) {
   out.canSelect = !!user.canSelect;
   out.canUpload = !!user.canUpload;
   out.canRemove = !!user.canUpload;   // this version can remove a wrong upload
+  out.institutionOnly = user.provincial ? '' : user.institution;
   return out;
 }
 
 function computeAppointed_(district, user) {
   var allocs = allocations_(), insts = {};
-  allocs.forEach(function (a) { if (canSee_(user, a.district) && (!district || a.district === district)) insts[a.id] = a; });
+  allocs.forEach(function (a) {
+    if (!canSee_(user, a.district) || (district && a.district !== district)) return;
+    if (!user.provincial && user.institution && a.name !== user.institution) return;   // an institution's own staff
+    insts[a.id] = a;
+  });
   var sel = selections_(), contracts = contracts_(), files = employeeFiles_(), docs = documentChecks_();
   var figures = applicationFigures_(allocs), now = new Date();
   var refs = Object.keys(sel).filter(function (ref) { return sel[ref].status === 'Selected' && insts[sel[ref].institution]; });
@@ -3605,6 +3868,7 @@ function historySteps_(steps) {
 /** The details of one Selected person that the contract of employment needs. */
 function contractDetails_(data, user) {
   var bad = function (message) { return { ok: false, error: 'invalid', message: message }; };
+  if (!user.canSelect) return { ok: false, error: 'forbidden', message: 'Only HR with selection access can open the contracts.' };
   ensureAllocationTabs_();
   var inst = null;
   allocations_().forEach(function (a) { if (a.id === String(data.institution || '')) inst = a; });
@@ -3812,6 +4076,9 @@ function employeeFor_(data, user) {
   var inst = null;
   allocations_().forEach(function (a) { if (a.id === String(data.institution || '')) inst = a; });
   if (!inst || !canSee_(user, inst.district)) return { message: 'That institution was not found. Refresh the page and try again.' };
+  if (!user.provincial && user.institution && inst.name !== user.institution) {
+    return { message: 'You can only work with the documents of ' + user.institution + '.' };
+  }
   var ref = String(data.ref || '').trim();
   var s = selections_()[ref];
   if (!s || s.status !== 'Selected' || s.institution !== inst.id) {

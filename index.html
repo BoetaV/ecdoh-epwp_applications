@@ -193,6 +193,17 @@ fieldset.group > legend b { display: grid; place-items: center; width: 28px; hei
 .staff-nav nav { display: flex; gap: 6px; flex-wrap: wrap; }
 .staff-nav nav a { color: var(--white); text-decoration: none; font-weight: 700; padding: 6px 12px; border-radius: 999px; }
 .staff-nav nav a[aria-current="page"] { background: var(--green-700); }
+.staff-nav .count { display: inline-block; min-width: 22px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--yellow); color: var(--green-900); font-size: 13px; text-align: center; }
+.staff-nav .count:empty { display: none; }
+.users-table td .btn { min-height: 36px; padding: 4px 12px; font-size: 14px; margin: 2px 4px 2px 0; }
+.users-table .tag-off { color: var(--red); font-weight: 700; }
+.users-table .tag-on { color: var(--green-700); font-weight: 700; }
+.users-table .tag-wait { color: #7a5a00; font-weight: 700; }
+.users-table .row-form { display: grid; gap: 8px; margin-top: 8px; max-width: 420px; }
+.users-table .row-form label { font-weight: 600; display: flex; gap: 8px; align-items: flex-start; }
+.users-table .row-form select, .users-table .row-form input[type=text] { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.users-table .newpw { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--yellow-100); border: 1px solid var(--yellow); }
+.users-table .newpw code { font-size: 17px; font-weight: 800; user-select: all; }
 .staff-nav button { margin-left: auto; font: inherit; font-weight: 700; font-size: 14px; color: var(--green-900); background: var(--yellow); border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer; }
 .list-wrap, .staff-nav > .wrap { max-width: 1440px; }
 .filters { margin-top: 20px; display: grid; gap: 12px; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
@@ -518,6 +529,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       <a href="#dashboard" id="nav-dash">Dashboard</a>
       <a href="#selection" id="nav-sel">Selection</a>
       <a href="#appointed" id="nav-appt">Appointed</a>
+      <a href="#users" id="nav-users" hidden>Users<span class="count" id="nav-users-count" aria-label="requests waiting"></span></a>
     </nav>
     <button type="button" id="signout-btn">Sign out</button>
   </div>
@@ -683,7 +695,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       </div>
       <div class="alert" id="login-alert" role="alert" hidden></div>
       <button class="btn green" type="submit" id="login-btn">Sign in</button>
-      <p class="hint">Forgot your password? Ask the EPWP administrator to reset it.</p>
+      <p class="hint">Forgot your password? Ask the provincial EPWP office to reset it.</p>
       <p class="request-link">No account yet? <a href="#request-account">Request a capturer account</a></p>
     </form>
   </div>
@@ -755,9 +767,18 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         <legend><b>2</b> Access</legend>
         <div class="fields">
           <div class="field" data-req="Access">
-            <label for="req-access">Which applications will you capture?</label>
-            <span class="hint" id="req-access-hint">A district capturer only captures and sees applicants who live in that district. Provincial access is for Head Office only.</span>
+            <label for="req-access">District where you work</label>
+            <span class="hint" id="req-access-hint">A district user only sees applicants and appointments of that district. Provincial access is for Head Office only.</span>
             <select id="req-access" aria-describedby="req-access-hint"><option value="">Choose</option></select>
+          </div>
+          <div class="field" data-req="Local" id="req-local-wrap" hidden>
+            <label for="req-local">Local municipality</label>
+            <select id="req-local"><option value="">Choose</option></select>
+          </div>
+          <div class="field" data-req="Institution" id="req-inst-wrap" hidden>
+            <label for="req-inst">Facility (institution)</label>
+            <span class="hint" id="req-inst-hint">Facility staff only see and upload documents for their own facility. District office staff see the whole district.</span>
+            <select id="req-inst" aria-describedby="req-inst-hint"><option value="">Choose</option></select>
           </div>
         </div>
       </fieldset>
@@ -1132,6 +1153,52 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   </div>
 </main>
 
+<!-- ======================= STAFF: USER ACCOUNTS ======================= -->
+<main id="view-users" hidden>
+  <div class="form-head">
+    <div class="wrap list-wrap">
+      <h1>Users</h1>
+      <p>Approve account requests, reset passwords and set what each person may do.</p>
+    </div>
+  </div>
+  <div class="wrap list-wrap">
+    <div class="alert" id="users-alert" role="alert" hidden style="margin-top:14px"></div>
+    <p class="sel-note">Approve a request only when the signed paper registration form, approved by the person's supervisor, was received.
+      District and facility users can capture applications, upload documents and remove a wrong upload. They cannot select, shortlist or download contracts.
+      Selection access is only given in the Sheet by the system owner. Every change here is kept in the <strong>User Accounts Log</strong> tab.</p>
+    <h2 style="margin-top:22px">Waiting for approval</h2>
+    <p class="summary" id="users-pending-status" aria-live="polite" style="margin-top:8px"></p>
+    <div class="table-wrap" id="users-pending-wrap">
+      <table class="users-table">
+        <thead><tr><th>Person</th><th>Place</th><th>Contact</th><th>Requested</th><th>Decision</th></tr></thead>
+        <tbody id="users-pending"></tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:26px">All users</h2>
+    <div class="filters sel-filters">
+      <div class="field">
+        <label for="users-search">Search</label>
+        <input type="text" id="users-search" maxlength="80" placeholder="Name, username, Persal number, district or facility" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="users-show">Show</label>
+        <select id="users-show">
+          <option value="">Everyone</option>
+          <option value="Yes">Active</option>
+          <option value="No">Switched off or declined</option>
+        </select>
+      </div>
+    </div>
+    <p class="summary" id="users-status" aria-live="polite" style="margin-top:14px"></p>
+    <div class="table-wrap">
+      <table class="users-table">
+        <thead><tr><th>Person</th><th>Place</th><th>Rights</th><th>Account</th><th>Actions</th></tr></thead>
+        <tbody id="users-body"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
 <!-- ======================= APPLICATION FORM ======================= -->
 <main id="view-register" hidden>
   <div class="form-head">
@@ -1454,7 +1521,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var dashboard = hash === '#dashboard';
     var selecting = hash === '#selection';
     var appointing = hash === '#appointed';
-    var staff = capture || listing || dashboard || selecting || appointing;
+    var managing = hash === '#users';
+    var staff = capture || listing || dashboard || selecting || appointing || managing;
     var apply = hash === '#apply' || hash === '#register';
     var requesting = hash === '#request-account';
     var s = session();
@@ -1469,7 +1537,11 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     $('view-dash').hidden = !(dashboard && s);
     $('view-sel').hidden = !(selecting && s);
     $('view-appt').hidden = !(appointing && s);
+    $('view-users').hidden = !(managing && s);
     $('staff-nav').hidden = !(staff && s);
+    $('nav-users').hidden = !(s && s.userAdmin);
+    $('nav-users-count').textContent = s && s.pendingUsers ? String(s.pendingUsers) : '';
+    $('nav-users').setAttribute('aria-current', managing ? 'page' : 'false');
     $('nav-capture').setAttribute('aria-current', capture ? 'page' : 'false');
     $('nav-list').setAttribute('aria-current', listing ? 'page' : 'false');
     $('nav-dash').setAttribute('aria-current', dashboard ? 'page' : 'false');
@@ -1480,6 +1552,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     if (dashboard && s) openDash();
     if (selecting && s) openSel();
     if (appointing && s) openAppt();
+    if (managing && s) openUsers();
     if (isClosed()) markClosed();
 
     // Coming back to the form always shows the form, not an earlier result.
@@ -2068,8 +2141,43 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   var REQ_FIELDS = {
     Title: 'req-title', Persal: 'req-persal', FirstNames: 'req-first', Surname: 'req-surname', JobTitle: 'req-job',
     Office: 'req-office', Cellphone: 'req-cell', WorkPhone: 'req-work', Email: 'req-email', Access: 'req-access',
-    Username: 'req-username', Password: 'req-password', Password2: 'req-password2', Agree: 'req-agree'
+    Username: 'req-username', Password: 'req-password', Password2: 'req-password2', Agree: 'req-agree',
+    Local: 'req-local', Institution: 'req-inst'
   };
+  var OFFICE = '__office';   // the district office: no single facility
+  var places = null, placesAsked = null;
+  // Districts, local municipalities and facilities, from the backend. An older backend has none: then the
+  // form only asks for the district, as before.
+  function loadPlaces() {
+    if (!placesAsked) {
+      placesAsked = (connected() ? backendReady.then(function () { return post({ action: 'places' }); }) : Promise.resolve(null))
+        .then(function (out) { places = out && out.ok && out.districts ? out.districts : null; return places; })
+        .catch(function () { placesAsked = null; return null; });
+    }
+    return placesAsked;
+  }
+  function fillSelect(el, list, first) {
+    var keep = el.value;
+    el.innerHTML = '';
+    el.add(new Option(first || 'Choose', ''));
+    list.forEach(function (o) { el.add(typeof o === 'string' ? new Option(o, o) : new Option(o[0], o[1])); });
+    if (Array.prototype.some.call(el.options, function (o) { return o.value === keep; })) el.value = keep;
+  }
+  function placeDistrict(sel) { return (places || []).filter(function (d) { return d.name === sel; })[0] || null; }
+  function instChoices(d, local) {
+    var l = d && d.locals.filter(function (x) { return x.name === local; })[0];
+    return [['District office (all facilities in the district)', OFFICE]].concat((l ? l.institutions : []).map(function (n) { return [n, n]; }));
+  }
+  function reqPlaces() {
+    var d = placeDistrict(reqVal('Access'));
+    var on = !!(places && d);
+    $('req-local-wrap').hidden = $('req-inst-wrap').hidden = !on;
+    if (!on) return;
+    fillSelect($('req-local'), d.locals.map(function (l) { return l.name; }));
+    fillSelect($('req-inst'), $('req-local').value ? instChoices(d, $('req-local').value) : []);
+  }
+  $('req-access').addEventListener('change', function () { $('req-local').value = ''; $('req-inst').value = ''; reqPlaces(); });
+  $('req-local').addEventListener('change', function () { $('req-inst').value = ''; reqPlaces(); });
   var ACCESS_CHOICES = ['Alfred Nzo District', 'Amathole District', 'Buffalo City Metro', 'Chris Hani District',
     'Joe Gqabi District', 'Nelson Mandela Bay Metro', 'OR Tambo District', 'Sarah Baartman District',
     'Provincial (all districts)'];
@@ -2080,6 +2188,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     }
     $('req-done').hidden = true;
     reqForm.hidden = false;
+    loadPlaces().then(reqPlaces);
   }
 
   function reqVal(key) { return $(REQ_FIELDS[key]).value.replace(/\s+/g, ' ').trim(); }
@@ -2095,7 +2204,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     Cellphone: function () { return /^0\d{9}$/.test(reqPhone('Cellphone')) ? '' : 'A cellphone number has 10 digits and starts with 0.'; },
     WorkPhone: function () { var v = reqPhone('WorkPhone'); return !v || /^0\d{9}$/.test(v) ? '' : 'A phone number has 10 digits and starts with 0. Fix it or leave it empty.'; },
     Email: function () { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reqVal('Email')) ? '' : 'Enter a valid email address.'; },
-    Access: function () { return reqVal('Access') ? '' : 'Choose which applications you will capture.'; },
+    Access: function () { return reqVal('Access') ? '' : 'Choose the district where you work.'; },
+    Local: function () { return $('req-local-wrap').hidden || reqVal('Local') ? '' : 'Choose the local municipality where you work.'; },
+    Institution: function () { return $('req-inst-wrap').hidden || reqVal('Institution') ? '' : 'Choose your facility, or the district office.'; },
     Username: function () {
       return /^[a-z0-9._-]{3,40}$/.test(reqVal('Username').toLowerCase()) ? '' : 'Use 3 to 40 letters, numbers, dots or dashes, with no spaces.';
     },
@@ -2155,6 +2266,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         action: 'request-account', Title: reqVal('Title'), FirstNames: reqVal('FirstNames'), Surname: reqVal('Surname'),
         Persal: reqVal('Persal'), JobTitle: reqVal('JobTitle'), Office: reqVal('Office'), Cellphone: reqPhone('Cellphone'),
         WorkPhone: reqPhone('WorkPhone'), Email: reqVal('Email'), Access: reqVal('Access'),
+        Local: $('req-local-wrap').hidden ? undefined : reqVal('Local'),
+        Institution: $('req-inst-wrap').hidden ? undefined : (reqVal('Institution') === OFFICE ? '' : reqVal('Institution')),
         Username: reqVal('Username').toLowerCase(), Password: $('req-password').value, Agree: $('req-agree').checked,
         website: $('req-website').value
       });
@@ -2162,6 +2275,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       if (out && out.ok) {
         $('req-done-user').textContent = out.username || reqVal('Username').toLowerCase();
         reqForm.reset();
+        reqPlaces();
         hideAllPasswords();
         reqForm.hidden = true;
         $('req-done').hidden = false;
@@ -2179,6 +2293,247 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       btn.textContent = 'Send request';
     });
   });
+
+  /* ---------- staff: user accounts (user administrators only) ---------- */
+  var usersData = null, usersSeq = 0, usersMessage = '';
+  function usersAlert(m) { $('users-alert').textContent = m || ''; $('users-alert').hidden = !m; }
+  function clearUsers() {
+    usersData = null; usersSeq++;
+    $('users-body').innerHTML = $('users-pending').innerHTML = '';
+    $('users-status').textContent = $('users-pending-status').textContent = '';
+    $('users-search').value = ''; $('users-show').value = '';
+    usersAlert('');
+  }
+  function openUsers() {
+    var s = session();
+    if (!s || !s.userAdmin) { usersAlert('Only the provincial user administrators can manage user accounts.'); return; }
+    if (!usersData) loadUsers();
+  }
+  function loadUsers() {
+    var s = session(), seq = ++usersSeq;
+    usersAlert('');
+    $('users-status').textContent = 'Loading';
+    post({ action: 'users', token: s.token }).then(function (out) {
+      if (seq !== usersSeq) return;
+      if (out && out.error === 'auth') { sessionEnded(); return; }
+      if (!out || !out.ok) { $('users-status').textContent = ''; usersAlert((out && out.message) || 'The users could not be loaded.'); return; }
+      usersData = out;
+      places = out.places || places;
+      var ss = session();
+      if (ss) { ss.pendingUsers = out.pending; sessionStorage.setItem(SESSION_KEY, JSON.stringify(ss)); }
+      $('nav-users-count').textContent = out.pending ? String(out.pending) : '';
+      drawUsers();
+    }).catch(function () {
+      if (seq !== usersSeq) return;
+      $('users-status').textContent = '';
+      usersAlert('The users could not be loaded. Check your internet connection and try again.');
+    });
+  }
+  function uText(tag, text, cls) { var e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
+  function uButton(label, cls) { var b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + (cls || 'ghost'); b.textContent = label; return b; }
+  function uPerson(u) {
+    var td = document.createElement('td');
+    td.appendChild(uText('strong', (u.title ? u.title + ' ' : '') + u.name));
+    td.appendChild(uText('div', u.username, 'muted'));
+    td.appendChild(uText('div', [u.job, u.persal ? 'Persal ' + u.persal : ''].filter(Boolean).join(', '), 'muted'));
+    return td;
+  }
+  function uPlace(u) {
+    var td = document.createElement('td');
+    td.appendChild(uText('div', u.access));
+    if (!u.provincial) {
+      if (u.local) td.appendChild(uText('div', u.local, 'muted'));
+      td.appendChild(uText('div', u.institution || (u.local ? 'District office' : ''), u.institution ? '' : 'muted'));
+    }
+    if (u.office) td.appendChild(uText('div', 'Office: ' + u.office, 'muted'));
+    return td;
+  }
+  function uContact(u) {
+    var td = document.createElement('td');
+    [u.cell, u.work, u.email].filter(Boolean).forEach(function (t) { td.appendChild(uText('div', t)); });
+    return td;
+  }
+  // Sends a change, then shows the result in the row's cell, or the error.
+  function uSend(payload, btn, cell, done) {
+    var s = session();
+    payload.token = s.token;
+    var buttons = cell.closest('tr').querySelectorAll('button');
+    Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
+    var old = cell.querySelector('.alert');
+    if (old) old.remove();
+    var label = btn.textContent;
+    btn.innerHTML = '<span class="spinner" aria-hidden="true"></span> ' + label;
+    post(payload).then(function (out) {
+      if (out && out.error === 'auth') { sessionEnded(); return; }
+      if (!out || !out.ok) throw new Error((out && out.message) || 'That did not work. Please try again.');
+      done(out);
+    }).catch(function (err) {
+      var a = uText('div', err && err.message && !/fetch/i.test(err.message) ? err.message : 'That did not work. Check your internet connection and try again.', 'alert');
+      a.style.marginTop = '8px';
+      cell.appendChild(a);
+    }).then(function () {
+      btn.textContent = label;
+      Array.prototype.forEach.call(buttons, function (b) { b.disabled = false; });
+    });
+  }
+  function drawUsers() {
+    var d = usersData;
+    var pending = d.users.filter(function (u) { return u.status === 'Pending'; });
+    $('users-pending-status').textContent = (usersMessage ? usersMessage + ' ' : '') +
+      (pending.length ? pending.length + (pending.length === 1 ? ' request is' : ' requests are') + ' waiting.' : 'No requests are waiting.');
+    usersMessage = '';
+    $('users-pending-wrap').hidden = !pending.length;
+    var pb = $('users-pending');
+    pb.innerHTML = '';
+    pending.forEach(function (u) {
+      var tr = document.createElement('tr');
+      tr.appendChild(uPerson(u)); tr.appendChild(uPlace(u)); tr.appendChild(uContact(u));
+      tr.appendChild(uText('td', u.requestedOn, 'nowrap'));
+      var td = document.createElement('td');
+      var f = document.createElement('div'); f.className = 'row-form';
+      var paper = document.createElement('input'); paper.type = 'checkbox';
+      var l1 = document.createElement('label'); l1.appendChild(paper); l1.appendChild(document.createTextNode('The signed paper registration form, approved by the supervisor, was received'));
+      var up = document.createElement('input'); up.type = 'checkbox'; up.checked = true;
+      var l2 = document.createElement('label'); l2.appendChild(up); l2.appendChild(document.createTextNode('May upload documents and remove a wrong upload'));
+      var why = document.createElement('input'); why.type = 'text'; why.maxLength = 300; why.placeholder = 'Reason, if you decline';
+      var row = document.createElement('div');
+      var ok = uButton('Approve', 'green'), no = uButton('Decline');
+      row.appendChild(ok); row.appendChild(no);
+      [l1, l2, why, row].forEach(function (e) { f.appendChild(e); });
+      td.appendChild(f);
+      ok.addEventListener('click', function () {
+        if (!paper.checked) { paper.focus(); usersRowNote(td, 'Tick that the signed paper form was received.'); return; }
+        uSend({ action: 'user-decide', username: u.username, approve: true, paperForm: true, upload: up.checked }, ok, td, function (out) {
+          usersFlash(u.name + ' was approved.' + (out.emailed ? ' An email was sent to ' + out.email + '.' : ' No email could be sent: tell the person they can sign in.'));
+          loadUsers();
+        });
+      });
+      no.addEventListener('click', function () {
+        if (why.value.trim().length < 5) { why.focus(); usersRowNote(td, 'Give the reason for declining.'); return; }
+        uSend({ action: 'user-decide', username: u.username, approve: false, reason: why.value.trim() }, no, td, function (out) {
+          usersFlash('The request of ' + u.name + ' was declined.' + (out.emailed ? ' An email was sent to ' + out.email + '.' : ''));
+          loadUsers();
+        });
+      });
+      tr.appendChild(td);
+      pb.appendChild(tr);
+    });
+    drawUserList();
+  }
+  function usersRowNote(td, m) {
+    var old = td.querySelector('.alert');
+    if (old) old.remove();
+    var a = uText('div', m, 'alert'); a.style.marginTop = '8px'; td.appendChild(a);
+  }
+  function usersFlash(m) { usersMessage = m; }
+  function drawUserList() {
+    var d = usersData, q = $('users-search').value.trim().toLowerCase(), show = $('users-show').value;
+    var list = d.users.filter(function (u) {
+      if (u.status === 'Pending') return false;
+      if (show && u.status !== show) return false;
+      if (!q) return true;
+      return [u.name, u.username, u.persal, u.access, u.local, u.institution, u.office, u.email, u.cell].join(' ').toLowerCase().indexOf(q) !== -1;
+    });
+    list.sort(function (a, b) { return a.access.localeCompare(b.access) || a.name.localeCompare(b.name); });
+    $('users-status').textContent = list.length + (list.length === 1 ? ' user' : ' users');
+    var tb = $('users-body');
+    tb.innerHTML = '';
+    list.forEach(function (u) { tb.appendChild(userRow(u)); });
+  }
+  function userRow(u) {
+    var me = u.username === usersData.me;
+    var tr = document.createElement('tr');
+    tr.appendChild(uPerson(u)); tr.appendChild(uPlace(u));
+    var rights = document.createElement('td');
+    if (u.admin) rights.appendChild(uText('div', 'User administrator', 'tag-on'));
+    rights.appendChild(uText('div', u.selection ? 'Selection and contracts' : 'No selection'));
+    rights.appendChild(uText('div', u.upload || u.selection ? 'Uploads documents' : 'No uploads'));
+    tr.appendChild(rights);
+    var acc = document.createElement('td');
+    acc.appendChild(uText('div', u.status === 'Yes' ? 'Active' : u.approvedBy && /declined/.test(u.approvedBy) ? 'Declined' : 'Switched off', u.status === 'Yes' ? 'tag-on' : 'tag-off'));
+    if (u.lastSignIn) acc.appendChild(uText('div', 'Last sign-in ' + u.lastSignIn, 'muted'));
+    if (u.approvedBy) acc.appendChild(uText('div', 'By ' + u.approvedBy + (u.approvedOn ? ', ' + u.approvedOn : ''), 'muted'));
+    tr.appendChild(acc);
+    var act = document.createElement('td');
+    if (me) { act.appendChild(uText('span', 'Your own account', 'muted')); tr.appendChild(act); return tr; }
+    if (u.admin) { act.appendChild(uText('span', 'Changed in the Sheet by the system owner', 'muted')); tr.appendChild(act); return tr; }
+    var reset = uButton('Reset password');
+    reset.addEventListener('click', function () {
+      if (!confirm('Give ' + u.name + ' a new password? The old password stops working.')) return;
+      uSend({ action: 'user-reset', username: u.username }, reset, act, function (out) {
+        var box = document.createElement('div'); box.className = 'newpw';
+        box.appendChild(document.createTextNode('New password for ' + out.username + ': '));
+        box.appendChild(uText('code', out.password));
+        box.appendChild(uText('div', 'Give it to the person yourself. It is shown only now. They can sign in with it at once.', 'muted'));
+        var old = act.querySelector('.newpw'); if (old) old.remove();
+        act.appendChild(box);
+      });
+    });
+    var onoff = uButton(u.status === 'Yes' ? 'Switch off' : 'Switch on', u.status === 'Yes' ? 'ghost' : 'green');
+    onoff.addEventListener('click', function () {
+      var on = u.status !== 'Yes';
+      if (!on && !confirm('Switch off the account of ' + u.name + '? They are signed out at once.')) return;
+      uSend({ action: 'user-update', username: u.username, active: on }, onoff, act, function () { u.status = on ? 'Yes' : 'No'; redrawRow(tr, u); });
+    });
+    act.appendChild(reset); act.appendChild(onoff);
+    if (!u.selection) {
+      var upl = uButton(u.upload ? 'Stop uploads' : 'Allow uploads');
+      upl.addEventListener('click', function () {
+        var on = !u.upload;
+        uSend({ action: 'user-update', username: u.username, upload: on }, upl, act, function () { u.upload = on; redrawRow(tr, u); });
+      });
+      act.appendChild(upl);
+    } else {
+      var nosel = uButton('Take away selection');
+      nosel.addEventListener('click', function () {
+        if (!confirm('Take away the selection and contract rights of ' + u.name + '? Only the system owner can give them back.')) return;
+        uSend({ action: 'user-update', username: u.username, selection: false }, nosel, act, function () { u.selection = false; redrawRow(tr, u); });
+      });
+      act.appendChild(nosel);
+    }
+    if (!u.provincial) {
+      var place = uButton('Change place');
+      place.addEventListener('click', function () { placeForm(u, act, tr); });
+      act.appendChild(place);
+    }
+    tr.appendChild(act);
+    return tr;
+  }
+  function redrawRow(tr, u) { tr.parentNode.replaceChild(userRow(u), tr); }
+  function placeForm(u, act, tr) {
+    if (act.querySelector('.row-form')) return;
+    var f = document.createElement('div'); f.className = 'row-form';
+    var dist = document.createElement('select'), loc = document.createElement('select'), inst = document.createElement('select');
+    fillSelect(dist, (places || []).map(function (d) { return d.name; }));
+    dist.value = u.access;
+    var fill = function () {
+      var d = placeDistrict(dist.value);
+      fillSelect(loc, d ? d.locals.map(function (l) { return l.name; }) : []);
+      fillSelect(inst, d && loc.value ? instChoices(d, loc.value) : []);
+    };
+    fill();
+    loc.value = u.local; fill();
+    inst.value = u.institution || (u.local ? OFFICE : '');
+    dist.addEventListener('change', function () { loc.value = ''; fill(); });
+    loc.addEventListener('change', function () { fill(); });
+    var save = uButton('Save', 'green'), cancel = uButton('Cancel');
+    [['District', dist], ['Local municipality', loc], ['Facility', inst]].forEach(function (p) {
+      var l = document.createElement('label'); l.style.display = 'grid'; l.style.gap = '2px';
+      l.appendChild(document.createTextNode(p[0])); l.appendChild(p[1]); f.appendChild(l);
+    });
+    var row = document.createElement('div'); row.appendChild(save); row.appendChild(cancel); f.appendChild(row);
+    act.appendChild(f);
+    cancel.addEventListener('click', function () { f.remove(); });
+    save.addEventListener('click', function () {
+      if (!dist.value || !loc.value || !inst.value) { usersRowNote(act, 'Choose the district, local municipality and facility.'); return; }
+      var i = inst.value === OFFICE ? '' : inst.value;
+      uSend({ action: 'user-update', username: u.username, access: dist.value, local: loc.value, institution: i }, save, act, function () {
+        u.access = dist.value; u.local = loc.value; u.institution = i; redrawRow(tr, u);
+      });
+    });
+  }
+  $('users-search').addEventListener('input', function () { if (usersData) drawUserList(); });
+  $('users-show').addEventListener('change', function () { if (usersData) drawUserList(); });
 
   /* ---------- staff: view applications ---------- */
   var listOffset = 0, listLoaded = false, listSeq = 0, listFilters = {};
@@ -3106,7 +3461,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       sessionStorage.setItem(SESSION_KEY, JSON.stringify({
         token: out.token, name: out.name, district: out.district, username: out.username, expires: out.expires,
         districtCode: out.districtCode, provincial: !!out.provincial, districts: out.districts || [],
-        canSelect: !!out.canSelect, canUpload: !!out.canUpload
+        canSelect: !!out.canSelect, canUpload: !!out.canUpload, institution: out.institution || '',
+        userAdmin: !!out.userAdmin, pendingUsers: out.pendingUsers || 0
       }));
       $('login-pass').value = '';
       hideAllPasswords();
@@ -3115,6 +3471,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       clearDash();
       clearSel();
       clearAppt();
+      clearUsers();
       showView();
       if (location.hash === '#capture') $(form.hidden ? 'done' : 'ReceivedDate').focus({ preventScroll: true });
     }).catch(function (err) {
@@ -3137,6 +3494,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     $('view-list').hidden = true;
     $('view-dash').hidden = true;
     $('view-sel').hidden = true;
+    $('view-users').hidden = true;
     $('staff-nav').hidden = true;
     $('view-login').hidden = false;
     window.scrollTo(0, 0);
@@ -3749,7 +4107,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     r.drawSteps();
     var contract = document.createElement('td');
     contract.className = 'sel-status';
-    contract.appendChild(originalContract(r));
+    if (apptData.canSelect) contract.appendChild(originalContract(r));
     contract.appendChild(contractStage(r));
     tr.appendChild(contract);
     var docs = document.createElement('td');
@@ -5414,7 +5772,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     td.innerHTML = '';
     var here = r.elsewhere ? '' : r.status;
     if (here === 'Selected') {
-      td.appendChild(contractButton(r));
+      if (selCanChange) td.appendChild(contractButton(r));
       if (r.contract) td.appendChild(contractSent(r));
     }
     if (r.elsewhere) {
