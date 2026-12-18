@@ -1183,6 +1183,18 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         <input type="text" id="users-search" maxlength="80" placeholder="Name, username, Persal number, district or facility" autocomplete="off">
       </div>
       <div class="field">
+        <label for="users-district">District</label>
+        <select id="users-district"><option value="">All</option></select>
+      </div>
+      <div class="field" id="users-local-wrap" hidden>
+        <label for="users-local">Local municipality</label>
+        <select id="users-local"><option value="">All</option></select>
+      </div>
+      <div class="field" id="users-inst-wrap" hidden>
+        <label for="users-inst">Facility</label>
+        <select id="users-inst"><option value="">All</option></select>
+      </div>
+      <div class="field">
         <label for="users-show">Show</label>
         <select id="users-show">
           <option value="">Everyone</option>
@@ -2314,6 +2326,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     $('users-body').innerHTML = $('users-pending').innerHTML = '';
     $('users-status').textContent = $('users-pending-status').textContent = '';
     $('users-search').value = ''; $('users-show').value = '';
+    ['users-district', 'users-local', 'users-inst'].forEach(function (id) { $(id).innerHTML = '<option value="">All</option>'; });
+    $('users-local-wrap').hidden = $('users-inst-wrap').hidden = true;
     usersAlert('');
   }
   function openUsers() {
@@ -2438,16 +2452,66 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var a = uText('div', m, 'alert'); a.style.marginTop = '8px'; td.appendChild(a);
   }
   function usersFlash(m) { usersMessage = m; }
+  // The place filters: province (provincial users), district, local municipality, facility.
+  var PROV = '__prov', ONLY_DISTRICT = '__district', ONLY_LOCAL = '__local';
+  function fillPlaceFilter(id, items, keep) {
+    var el = $(id), was = keep ? el.value : '';
+    el.innerHTML = '';
+    items.forEach(function (it) { el.add(new Option(it[1] + ' (' + it[2] + ')', it[0])); });
+    el.value = Array.prototype.some.call(el.options, function (o) { return o.value === was; }) ? was : '';
+  }
+  function countBy(list, key) {
+    var o = {};
+    list.forEach(function (u) { var k = key(u); o[k] = (o[k] || 0) + 1; });
+    return o;
+  }
+  function userPlaceFilters(people) {
+    var dist = $('users-district').value;
+    var byDist = countBy(people, function (u) { return u.provincial ? PROV : u.access; });
+    fillPlaceFilter('users-district', [['', 'All', people.length], [PROV, 'Province (provincial users)', byDist[PROV] || 0]]
+      .concat(Object.keys(byDist).filter(function (k) { return k !== PROV; }).sort().map(function (k) { return [k, k, byDist[k]]; })), true);
+    dist = $('users-district').value;
+    var inDist = people.filter(function (u) { return !u.provincial && u.access === dist; });
+    $('users-local-wrap').hidden = !dist || dist === PROV;
+    if ($('users-local-wrap').hidden) { $('users-local').value = ''; $('users-inst-wrap').hidden = true; $('users-inst').value = ''; return; }
+    var byLocal = countBy(inDist, function (u) { return u.local || ONLY_DISTRICT; });
+    fillPlaceFilter('users-local', [['', 'All', inDist.length], [ONLY_DISTRICT, 'District office', byLocal[ONLY_DISTRICT] || 0]]
+      .concat(Object.keys(byLocal).filter(function (k) { return k !== ONLY_DISTRICT; }).sort().map(function (k) { return [k, k, byLocal[k]]; })), true);
+    var local = $('users-local').value;
+    $('users-inst-wrap').hidden = !local || local === ONLY_DISTRICT;
+    if ($('users-inst-wrap').hidden) { $('users-inst').value = ''; return; }
+    var inLocal = inDist.filter(function (u) { return u.local === local; });
+    var byInst = countBy(inLocal, function (u) { return u.institution || ONLY_LOCAL; });
+    fillPlaceFilter('users-inst', [['', 'All', inLocal.length], [ONLY_LOCAL, 'Local municipality office', byInst[ONLY_LOCAL] || 0]]
+      .concat(Object.keys(byInst).filter(function (k) { return k !== ONLY_LOCAL; }).sort().map(function (k) { return [k, k, byInst[k]]; })), true);
+  }
+  function inPlaceFilter(u) {
+    var dist = $('users-district').value, local = $('users-local').value, inst = $('users-inst').value;
+    if (!dist) return true;
+    if (dist === PROV) return u.provincial;
+    if (u.provincial || u.access !== dist) return false;
+    if (!local) return true;
+    if (local === ONLY_DISTRICT) return !u.local;
+    if (u.local !== local) return false;
+    if (!inst) return true;
+    return inst === ONLY_LOCAL ? !u.institution : u.institution === inst;
+  }
   function drawUserList() {
     var d = usersData, q = $('users-search').value.trim().toLowerCase(), show = $('users-show').value;
-    var list = d.users.filter(function (u) {
-      if (u.status === 'Pending') return false;
+    var people = d.users.filter(function (u) { return u.status !== 'Pending'; });
+    userPlaceFilters(people);
+    var list = people.filter(function (u) {
+      if (!inPlaceFilter(u)) return false;
       if (show && u.status !== show) return false;
       if (!q) return true;
       return [u.name, u.username, u.persal, u.access, u.local, u.institution, u.office, u.email, u.cell].join(' ').toLowerCase().indexOf(q) !== -1;
     });
-    list.sort(function (a, b) { return a.access.localeCompare(b.access) || a.name.localeCompare(b.name); });
-    $('users-status').textContent = list.length + (list.length === 1 ? ' user' : ' users');
+    // Province first, then district, local municipality office and facility.
+    var rank = function (u) { return u.provincial ? '0' : '1' + u.access + '|' + (u.local || '') + '|' + (u.institution || ''); };
+    list.sort(function (a, b) { return rank(a).localeCompare(rank(b)) || a.name.localeCompare(b.name); });
+    var where = [$('users-district'), $('users-local'), $('users-inst')].filter(function (el) { return el.value && !el.closest('[hidden]'); })
+      .map(function (el) { return el.options[el.selectedIndex].text.replace(/ \(\d+\)$/, ''); });
+    $('users-status').textContent = list.length + (list.length === 1 ? ' user' : ' users') + (where.length ? ': ' + where.join(' > ') : '');
     var tb = $('users-body');
     tb.innerHTML = '';
     list.forEach(function (u) { tb.appendChild(userRow(u)); });
@@ -2552,6 +2616,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   }
   $('users-search').addEventListener('input', function () { if (usersData) drawUserList(); });
   $('users-show').addEventListener('change', function () { if (usersData) drawUserList(); });
+  $('users-district').addEventListener('change', function () { $('users-local').value = ''; $('users-inst').value = ''; if (usersData) drawUserList(); });
+  $('users-local').addEventListener('change', function () { $('users-inst').value = ''; if (usersData) drawUserList(); });
+  $('users-inst').addEventListener('change', function () { if (usersData) drawUserList(); });
 
   /* ---------- staff: view applications ---------- */
   var listOffset = 0, listLoaded = false, listSeq = 0, listFilters = {};
