@@ -772,12 +772,13 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
             <select id="req-access" aria-describedby="req-access-hint"><option value="">Choose</option></select>
           </div>
           <div class="field" data-req="Local" id="req-local-wrap" hidden>
-            <label for="req-local">Local municipality</label>
-            <select id="req-local"><option value="">Choose</option></select>
+            <label for="req-local">Local municipality where you work</label>
+            <span class="hint" id="req-local-hint">District office staff choose "District office".</span>
+            <select id="req-local" aria-describedby="req-local-hint"><option value="">Choose</option></select>
           </div>
           <div class="field" data-req="Institution" id="req-inst-wrap" hidden>
             <label for="req-inst">Facility (institution)</label>
-            <span class="hint" id="req-inst-hint">Facility staff only see and upload documents for their own facility. District office staff see the whole district.</span>
+            <span class="hint" id="req-inst-hint">Facility staff see and upload documents for their own facility only. Local municipality office staff can upload on behalf of every facility in their municipality.</span>
             <select id="req-inst" aria-describedby="req-inst-hint"><option value="">Choose</option></select>
           </div>
         </div>
@@ -1164,7 +1165,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   <div class="wrap list-wrap">
     <div class="alert" id="users-alert" role="alert" hidden style="margin-top:14px"></div>
     <p class="sel-note">Approve a request only when the signed paper registration form, approved by the person's supervisor, was received.
-      District and facility users can capture applications, upload documents and remove a wrong upload. They cannot select, shortlist or download contracts.
+      District, local municipality and facility users can capture applications, upload documents and remove a wrong upload. District and local municipality office users can upload on behalf of the facilities in their area. They cannot select, shortlist or download contracts.
+      Requests declined before 14 December 2026 are not listed here.
       Selection access is only given in the Sheet by the system owner. Every change here is kept in the <strong>User Accounts Log</strong> tab.</p>
     <h2 style="margin-top:22px">Waiting for approval</h2>
     <p class="summary" id="users-pending-status" aria-live="polite" style="margin-top:8px"></p>
@@ -2144,7 +2146,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     Username: 'req-username', Password: 'req-password', Password2: 'req-password2', Agree: 'req-agree',
     Local: 'req-local', Institution: 'req-inst'
   };
-  var OFFICE = '__office';   // the district office: no single facility
+  var DISTRICT_OFFICE = '__district';   // in the local municipality list: the whole district
+  var LOCAL_OFFICE = '__local';         // in the facility list: every facility of the local municipality
   var places = null, placesAsked = null;
   // Districts, local municipalities and facilities, from the backend. An older backend has none: then the
   // form only asks for the district, as before.
@@ -2164,17 +2167,26 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     if (Array.prototype.some.call(el.options, function (o) { return o.value === keep; })) el.value = keep;
   }
   function placeDistrict(sel) { return (places || []).filter(function (d) { return d.name === sel; })[0] || null; }
+  function localChoices(d) {
+    return [['District office (all facilities in the district)', DISTRICT_OFFICE]].concat(d.locals.map(function (l) { return [l.name, l.name]; }));
+  }
   function instChoices(d, local) {
     var l = d && d.locals.filter(function (x) { return x.name === local; })[0];
-    return [['District office (all facilities in the district)', OFFICE]].concat((l ? l.institutions : []).map(function (n) { return [n, n]; }));
+    return [['Local municipality office (all facilities in ' + local + ')', LOCAL_OFFICE]].concat((l ? l.institutions : []).map(function (n) { return [n, n]; }));
+  }
+  // The stored place: no local municipality is the district office, no facility the local municipality office.
+  function placeValues(local, inst) {
+    return { local: local === DISTRICT_OFFICE ? '' : local, institution: local === DISTRICT_OFFICE || inst === LOCAL_OFFICE ? '' : inst };
   }
   function reqPlaces() {
     var d = placeDistrict(reqVal('Access'));
     var on = !!(places && d);
-    $('req-local-wrap').hidden = $('req-inst-wrap').hidden = !on;
+    $('req-local-wrap').hidden = !on;
+    var local = on && $('req-local').value;
+    $('req-inst-wrap').hidden = !on || !local || local === DISTRICT_OFFICE;
     if (!on) return;
-    fillSelect($('req-local'), d.locals.map(function (l) { return l.name; }));
-    fillSelect($('req-inst'), $('req-local').value ? instChoices(d, $('req-local').value) : []);
+    fillSelect($('req-local'), localChoices(d));
+    fillSelect($('req-inst'), local && local !== DISTRICT_OFFICE ? instChoices(d, local) : []);
   }
   $('req-access').addEventListener('change', function () { $('req-local').value = ''; $('req-inst').value = ''; reqPlaces(); });
   $('req-local').addEventListener('change', function () { $('req-inst').value = ''; reqPlaces(); });
@@ -2205,8 +2217,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     WorkPhone: function () { var v = reqPhone('WorkPhone'); return !v || /^0\d{9}$/.test(v) ? '' : 'A phone number has 10 digits and starts with 0. Fix it or leave it empty.'; },
     Email: function () { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reqVal('Email')) ? '' : 'Enter a valid email address.'; },
     Access: function () { return reqVal('Access') ? '' : 'Choose the district where you work.'; },
-    Local: function () { return $('req-local-wrap').hidden || reqVal('Local') ? '' : 'Choose the local municipality where you work.'; },
-    Institution: function () { return $('req-inst-wrap').hidden || reqVal('Institution') ? '' : 'Choose your facility, or the district office.'; },
+    Local: function () { return $('req-local-wrap').hidden || reqVal('Local') ? '' : 'Choose the local municipality where you work, or the district office.'; },
+    Institution: function () { return $('req-inst-wrap').hidden || reqVal('Institution') ? '' : 'Choose your facility, or the local municipality office.'; },
     Username: function () {
       return /^[a-z0-9._-]{3,40}$/.test(reqVal('Username').toLowerCase()) ? '' : 'Use 3 to 40 letters, numbers, dots or dashes, with no spaces.';
     },
@@ -2266,8 +2278,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         action: 'request-account', Title: reqVal('Title'), FirstNames: reqVal('FirstNames'), Surname: reqVal('Surname'),
         Persal: reqVal('Persal'), JobTitle: reqVal('JobTitle'), Office: reqVal('Office'), Cellphone: reqPhone('Cellphone'),
         WorkPhone: reqPhone('WorkPhone'), Email: reqVal('Email'), Access: reqVal('Access'),
-        Local: $('req-local-wrap').hidden ? undefined : reqVal('Local'),
-        Institution: $('req-inst-wrap').hidden ? undefined : (reqVal('Institution') === OFFICE ? '' : reqVal('Institution')),
+        Local: $('req-local-wrap').hidden ? undefined : placeValues(reqVal('Local'), reqVal('Institution')).local,
+        Institution: $('req-local-wrap').hidden ? undefined : placeValues(reqVal('Local'), reqVal('Institution')).institution,
         Username: reqVal('Username').toLowerCase(), Password: $('req-password').value, Agree: $('req-agree').checked,
         website: $('req-website').value
       });
@@ -2343,7 +2355,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     td.appendChild(uText('div', u.access));
     if (!u.provincial) {
       if (u.local) td.appendChild(uText('div', u.local, 'muted'));
-      td.appendChild(uText('div', u.institution || (u.local ? 'District office' : ''), u.institution ? '' : 'muted'));
+      td.appendChild(uText('div', u.institution || (u.local ? 'Local municipality office' : 'District office'), u.institution ? '' : 'muted'));
     }
     if (u.office) td.appendChild(uText('div', 'Office: ' + u.office, 'muted'));
     return td;
@@ -2506,29 +2518,35 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     var dist = document.createElement('select'), loc = document.createElement('select'), inst = document.createElement('select');
     fillSelect(dist, (places || []).map(function (d) { return d.name; }));
     dist.value = u.access;
+    var instLabel;
     var fill = function () {
       var d = placeDistrict(dist.value);
-      fillSelect(loc, d ? d.locals.map(function (l) { return l.name; }) : []);
-      fillSelect(inst, d && loc.value ? instChoices(d, loc.value) : []);
+      fillSelect(loc, d ? localChoices(d) : []);
+      var local = loc.value && loc.value !== DISTRICT_OFFICE;
+      fillSelect(inst, d && local ? instChoices(d, loc.value) : []);
+      if (instLabel) instLabel.hidden = !local;
     };
     fill();
-    loc.value = u.local; fill();
-    inst.value = u.institution || (u.local ? OFFICE : '');
+    loc.value = u.local || DISTRICT_OFFICE; fill();
+    inst.value = u.institution || LOCAL_OFFICE;
     dist.addEventListener('change', function () { loc.value = ''; fill(); });
     loc.addEventListener('change', function () { fill(); });
     var save = uButton('Save', 'green'), cancel = uButton('Cancel');
     [['District', dist], ['Local municipality', loc], ['Facility', inst]].forEach(function (p) {
       var l = document.createElement('label'); l.style.display = 'grid'; l.style.gap = '2px';
       l.appendChild(document.createTextNode(p[0])); l.appendChild(p[1]); f.appendChild(l);
+      if (p[1] === inst) instLabel = l;
     });
+    fill();
+    inst.value = u.institution || LOCAL_OFFICE;
     var row = document.createElement('div'); row.appendChild(save); row.appendChild(cancel); f.appendChild(row);
     act.appendChild(f);
     cancel.addEventListener('click', function () { f.remove(); });
     save.addEventListener('click', function () {
-      if (!dist.value || !loc.value || !inst.value) { usersRowNote(act, 'Choose the district, local municipality and facility.'); return; }
-      var i = inst.value === OFFICE ? '' : inst.value;
-      uSend({ action: 'user-update', username: u.username, access: dist.value, local: loc.value, institution: i }, save, act, function () {
-        u.access = dist.value; u.local = loc.value; u.institution = i; redrawRow(tr, u);
+      if (!dist.value || !loc.value || (loc.value !== DISTRICT_OFFICE && !inst.value)) { usersRowNote(act, 'Choose the district, local municipality and facility.'); return; }
+      var v = placeValues(loc.value, inst.value);
+      uSend({ action: 'user-update', username: u.username, access: dist.value, local: v.local, institution: v.institution }, save, act, function () {
+        u.access = dist.value; u.local = v.local; u.institution = v.institution; redrawRow(tr, u);
       });
     });
   }

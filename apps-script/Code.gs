@@ -118,6 +118,8 @@ var USER_LOG_SHEET = 'User Accounts Log';
 var USER_LOG_HEADERS = ['Timestamp', 'By', 'Username', 'Action', 'Detail'];
 // The website address of the Users page, where the user administrators deal with account requests.
 var USERS_PAGE = 'https://boetav.github.io/ecdoh-epwp_applications/#users';
+// Requests declined before this day are left off the Users page (they stay in the Sheet).
+var USERS_DECLINED_SHOWN_FROM = new Date(2026, 11, 14);
 var UCOL = {};
 USER_HEADERS.forEach(function (h, i) { UCOL[h] = i + 1; });
 var PENDING = 'Pending';
@@ -1874,6 +1876,7 @@ function login_(data) {
     canSelect: !!user.canSelect,
     canUpload: !!user.canUpload,
     institution: user.institution,
+    local: user.local,
     userAdmin: !!user.userAdmin,
     pendingUsers: user.userAdmin ? pendingCount_() : 0,
     districts: DISTRICTS.map(function (d) { return { code: d[0], name: d[1] }; }),
@@ -1966,8 +1969,8 @@ function notifyAdmin_(r, access) {
       'Name: ' + r.title + ' ' + r.first + ' ' + r.surname + '\n' +
       'Username: ' + r.username + '\n' +
       'District: ' + access + '\n' +
-      (r.local ? 'Local municipality: ' + r.local + '\n' : '') +
-      (access !== PROVINCIAL ? 'Institution: ' + (r.institution || 'District office (all institutions)') + '\n' : '') +
+      (access !== PROVINCIAL ? 'Works at: ' + (r.institution ? r.institution + ' (' + r.local + ')' :
+        r.local ? r.local + ' local municipality office (all its facilities)' : 'District office (all facilities)') + '\n' : '') +
       'Persal number: ' + r.persal + '\n' +
       'Job title: ' + r.job + '\n' +
       'Office: ' + r.office + '\n' +
@@ -2060,7 +2063,7 @@ function findUser_(username) {
         // Employee documents (signed contracts, bank details, attendance registers): HR and the uploaders.
         canUpload: yes('Upload access') || yes('Selection access'),
         // Only for a district user who works at one institution: they see and upload for that institution only.
-        local: String(rows[i][UCOL['Local municipality'] - 1] || '').trim(),
+        local: access.toLowerCase() === PROVINCIAL.toLowerCase() ? '' : String(rows[i][UCOL['Local municipality'] - 1] || '').trim(),
         institution: access.toLowerCase() === PROVINCIAL.toLowerCase() ? '' : String(rows[i][UCOL.Institution - 1] || '').trim(),
         // Manages the accounts on the website's Users page. Provincial users only.
         userAdmin: yes('User admin') && access.toLowerCase() === PROVINCIAL.toLowerCase()
@@ -2119,10 +2122,27 @@ function placeList_() {
   });
 }
 
-/** '' when the local municipality and institution (or '' for the district office) belong to the district, else what is wrong. */
+/**
+ * Where a district user works, and so which institutions they see and upload for:
+ * the district office (no local municipality, no institution) sees the whole district;
+ * a local municipality office (local, no institution) the institutions of that municipality;
+ * facility staff (local and institution) only their own institution.
+ */
+function inUserPlace_(user, a) {
+  if (user.provincial) return true;
+  if (user.institution) return a.name === user.institution;
+  if (user.local) return a.local === user.local;
+  return true;
+}
+function userPlaceName_(user) {
+  return user.provincial ? '' : user.institution || (user.local ? user.local + ' (local municipality office)' : '');
+}
+
+/** '' when the place belongs to the district, else what is wrong. No local municipality: the district office. */
 function checkPlace_(code, local, institution) {
   var d = placeList_().filter(function (x) { return x.code === code; })[0];
   if (!d) return 'Choose the district.';
+  if (!local) return institution ? 'Choose the local municipality of the facility.' : '';
   var l = d.locals.filter(function (x) { return x.name === local; })[0];
   if (!l) return 'Choose the local municipality where you work.';
   if (institution && l.institutions.indexOf(institution) === -1) return 'Choose the institution (facility) where you work.';
@@ -2133,9 +2153,11 @@ function checkPlace_(code, local, institution) {
 function userRows_() {
   var sheet = getUsersSheet_();
   var last = sheet.getLastRow();
-  var rows = last < 2 ? [] : sheet.getRange(2, 1, last - 1, USER_HEADERS.length).getDisplayValues();
+  var range = last < 2 ? null : sheet.getRange(2, 1, last - 1, USER_HEADERS.length);
+  var rows = range ? range.getDisplayValues() : [], raw = range ? range.getValues() : [];
   var yes = function (v) { return /^(yes|y|true)$/i.test(String(v || '').trim()); };
   return rows.map(function (r, i) {
+    var decided = raw[i][UCOL['Approved on'] - 1] || raw[i][UCOL['Requested on'] - 1];
     var get = function (h) { return String(r[UCOL[h] - 1] || '').trim(); };
     var access = get('District');
     var status = get('Active');
@@ -2146,7 +2168,9 @@ function userRows_() {
       office: get('Office'), work: get('Work phone'), cell: get('Cellphone'), email: get('Email'), requestedOn: get('Requested on'),
       paperForm: get('Paper form received'), approvedBy: get('Approved by'), approvedOn: get('Approved on'),
       lastSignIn: get('Last sign-in'), selection: yes(get('Selection access')), upload: yes(get('Upload access')),
-      admin: yes(get('User admin')) && access.toLowerCase() === PROVINCIAL.toLowerCase()
+      admin: yes(get('User admin')) && access.toLowerCase() === PROVINCIAL.toLowerCase(),
+      declined: status !== PENDING && !yes(status) && /\(declined\)/i.test(get('Approved by')),
+      decidedOn: decided instanceof Date ? decided.getTime() : decided ? new Date(decided).getTime() || 0 : 0
     };
   }).filter(function (u) { return u.username; });
 }
@@ -2171,7 +2195,10 @@ function logUserChange_(user, username, action, detail) {
 function usersList_(data, user) {
   var no = notUserAdmin_(user);
   if (no) return no;
-  var list = userRows_().map(function (u) { delete u.row; return u; });
+  // Requests declined before USERS_DECLINED_SHOWN_FROM only confuse: they are left off (they stay in the Sheet).
+  var from = USERS_DECLINED_SHOWN_FROM.getTime();
+  var list = userRows_().filter(function (u) { return !(u.declined && u.decidedOn < from); })
+    .map(function (u) { delete u.row; delete u.decidedOn; return u; });
   return { ok: true, users: list, pending: list.filter(function (u) { return u.status === PENDING; }).length,
     me: user.username, places: placeList_() };
 }
@@ -2276,7 +2303,7 @@ function userUpdate_(data, user) {
     Object.keys(want).forEach(function (h) {
       if (String(want[h]) === String(was[h])) return;
       sheet.getRange(t.row, UCOL[h]).setValue(safeCell_(want[h]));
-      changes.push(h + ': ' + (was[h] || '(none)') + ' > ' + (want[h] || (h === 'Institution' ? 'District office' : '(none)')));
+      changes.push(h + ': ' + (was[h] || '(none)') + ' > ' + (want[h] || '(none)'));
     });
     if (!changes.length) return { unchanged: true };
     logUserChange_(user, name, 'Changed', changes.join('; '));
@@ -3790,7 +3817,7 @@ function appointed_(data, user) {
   ensureAllocationTabs_();
   var district = selectionScope_(data, user);
   var key = 'appt1:' + dataVersion_() + ':' + ALLOCATIONS_VERSION + ':' + (district || 'all') + ':' + (user.canUpload ? 'U' : '-') +
-    ':' + (user.provincial ? '' : user.institution);
+    ':' + userPlaceName_(user);
   var out = cacheGet_(key);
   if (!out) {
     out = computeAppointed_(district, user);
@@ -3799,7 +3826,7 @@ function appointed_(data, user) {
   out.canSelect = !!user.canSelect;
   out.canUpload = !!user.canUpload;
   out.canRemove = !!user.canUpload;   // this version can remove a wrong upload
-  out.institutionOnly = user.provincial ? '' : user.institution;
+  out.placeOnly = userPlaceName_(user);
   return out;
 }
 
@@ -3807,7 +3834,7 @@ function computeAppointed_(district, user) {
   var allocs = allocations_(), insts = {};
   allocs.forEach(function (a) {
     if (!canSee_(user, a.district) || (district && a.district !== district)) return;
-    if (!user.provincial && user.institution && a.name !== user.institution) return;   // an institution's own staff
+    if (!inUserPlace_(user, a)) return;   // local municipality or facility staff
     insts[a.id] = a;
   });
   var sel = selections_(), contracts = contracts_(), files = employeeFiles_(), docs = documentChecks_();
@@ -4076,8 +4103,8 @@ function employeeFor_(data, user) {
   var inst = null;
   allocations_().forEach(function (a) { if (a.id === String(data.institution || '')) inst = a; });
   if (!inst || !canSee_(user, inst.district)) return { message: 'That institution was not found. Refresh the page and try again.' };
-  if (!user.provincial && user.institution && inst.name !== user.institution) {
-    return { message: 'You can only work with the documents of ' + user.institution + '.' };
+  if (!inUserPlace_(user, inst)) {
+    return { message: 'You can only work with the documents of ' + userPlaceName_(user) + '.' };
   }
   var ref = String(data.ref || '').trim();
   var s = selections_()[ref];
