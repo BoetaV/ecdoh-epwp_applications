@@ -1596,7 +1596,7 @@ function doGet() {
   // "uploads" and "capture" tell the website which features this version has.
   return json_({ ok: true, service: 'EPWP general worker applications', uploads: true, capture: true, accountRequests: true,
     download: true, dashboard: true, selection: true, verification: true, documents: true, contracts: true, employeeDocuments: true,
-    appointed: true, bulkContracts: true, contractPacks: true });
+    appointed: true, bulkContracts: true, contractPacks: true, removeUploads: true });
 }
 
 function doPost(e) {
@@ -1631,6 +1631,7 @@ function doPost(e) {
       case 'bulk-sent': return json_(bulkSent_(data, sessionUser_(data.token)));
       case 'employee-upload': return json_(employeeUpload_(data, sessionUser_(data.token)));
       case 'employee-document': return json_(employeeDocument_(data, sessionUser_(data.token)));
+      case 'employee-remove': return json_(employeeRemove_(data, sessionUser_(data.token)));
       case 'target-reason': return json_(targetReason_(data, sessionUser_(data.token)));
       case 'document': return json_(document_(data, sessionUser_(data.token)));
       case 'selectors': return json_(selectorsReport_(data, sessionUser_(data.token)));
@@ -3539,6 +3540,7 @@ function appointed_(data, user) {
   }
   out.canSelect = !!user.canSelect;
   out.canUpload = !!user.canUpload;
+  out.canRemove = !!user.canUpload;   // this version can remove a wrong upload
   return out;
 }
 
@@ -3884,6 +3886,53 @@ function employeeDocument_(data, user) {
   var applicant = String(selectionsSheet_().getRange(emp.selection.row, 2).getValues()[0][0]).replace(/^'/, '');
   logDocumentView_(user, emp.ref, applicant, EMP_FOLDERS[entry.kind] + (entry.detail ? ': ' + entry.detail : ''));
   return { ok: true, name: file.getName(), type: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+/**
+ * Removes an employee document that was uploaded by mistake (wrong person, wrong folder, unreadable).
+ * Only the person who uploaded it, or a provincial user, may remove it, and a reason is required.
+ * The file goes to the Drive trash (it can be restored for 30 days), its row leaves the Employee
+ * Documents tab, and the removal is logged in the Selection History.
+ * The last signed contract of someone who is Appointed cannot be removed: upload the right one first.
+ */
+function employeeRemove_(data, user) {
+  var bad = function (message) { return { ok: false, error: 'invalid', message: message }; };
+  var reason = String(data.reason || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (reason.length < 5) return bad('Give the reason the document is removed, for example "Supporting document uploaded under contracts".');
+  var emp = employeeFor_(data, user);
+  if (emp.message) return bad(emp.message);
+  var fileId = String(data.file || '');
+  return withLock_(function () {
+    var sheet = headedSheet_(EMP_SHEET, EMP_HEADERS);
+    var last = sheet.getLastRow();
+    var rows = last < 2 ? [] : sheet.getRange(2, 1, last - 1, EMP_HEADERS.length).getValues();
+    var at = -1;
+    rows.forEach(function (r, i) { if (String(r[0]).trim() === emp.ref && driveId_(String(r[8])) === fileId) at = i; });
+    if (at === -1) return bad('That document was not found. It may already have been removed: refresh the page.');
+    var row = rows[at], folder = String(row[5]).trim(), uploader = String(row[9]);
+    var mine = uploader.toLowerCase().slice(-(user.username.length + 2)) === '(' + user.username + ')';
+    if (!mine && !user.provincial) {
+      return bad('Only ' + uploader.replace(/ \(.*\)$/, '') + ', who uploaded this document, or the provincial office can remove it.');
+    }
+    if (folder === EMP_FOLDERS.contract) {
+      var contracts = rows.filter(function (r) { return String(r[0]).trim() === emp.ref && String(r[5]).trim() === EMP_FOLDERS.contract; }).length;
+      var stage = contractStage_(contracts_()[emp.ref], emp.selection);
+      if (contracts === 1 && stage === 'Appointed') {
+        return bad('This person is Appointed and this is the only signed contract. Upload the correct signed contract first, then remove this one.');
+      }
+    }
+    sheet.deleteRow(at + 2);
+    try { DriveApp.getFileById(fileId).setTrashed(true); } catch (err) { console.error(err); }   // the list is what counts
+    var by = user.name + ' (' + user.username + ')', now = new Date();
+    var log = headedSheet_(SEL_LOG_SHEET, SEL_LOG_HEADERS), logRow = log.getLastRow() + 1;
+    log.getRange(logRow, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+    log.getRange(logRow, 1, 1, SEL_LOG_HEADERS.length).setValues([[now, emp.ref, safeCell_(row[1]), safeCell_(emp.inst.name),
+      'Upload: ' + folder + (row[6] ? ': ' + row[6] : '') + ': ' + safeCell_(row[7]) + ' (by ' + safeCell_(uploader) + ')', 'Removed',
+      safeCell_(reason), safeCell_(by)]]);
+    SpreadsheetApp.flush();
+    bumpData_();
+    return { ok: true };
+  });
 }
 
 /**

@@ -435,6 +435,11 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
 .sel-status .edocs ul { list-style: none; margin: 0 0 8px; padding: 0; }
 .sel-status .edocs li { margin-bottom: 4px; }
 .sel-status .edocs li a { display: inline-block; padding: 2px 0; margin-right: 8px; }
+.sel-status .edocs li .edoc-file { display: inline-block; white-space: nowrap; margin-right: 10px; }
+.sel-status .edocs li .edoc-rm { margin: 0 0 0 -4px; padding: 0 2px; border: 0; background: none; color: var(--red); font-size: 12px; text-decoration: underline; cursor: pointer; }
+.sel-status .edocs .edoc-why { margin: 6px 0 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff8f6; }
+.sel-status .edocs .edoc-why input { width: 100%; box-sizing: border-box; }
+.sel-status .edocs .hint { font-size: 12px; color: var(--muted); margin: -4px 0 8px; }
 .sel-status .edocs form label, .sel-status .edocs > .err, .sel-status .edocs > .ok { margin-top: 8px; }
 .sel-status .edocs input { margin-top: 0; }
 .sel-status .edocs input[type=file] { padding: 5px; max-width: 260px; font-size: 13px; }
@@ -5010,6 +5015,85 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   function employeeDocs(r, retry, note) {   // retry: the folder and kind to keep after a failed upload
     var who = r.name + ' ' + r.surname;
     var box = document.createElement('div');
+    var me = session();
+    // The uploader, or the provincial office, may remove a wrong upload (when the backend can).
+    var mayRemove = function (f) {
+      if (!me || !apptData || !apptData.canRemove) return false;
+      return me.provincial || String(f.by).toLowerCase().slice(-(me.username.length + 2)) === '(' + String(me.username).toLowerCase() + ')';
+    };
+    var removeButton = function (f, label) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'edoc-rm';
+      b.textContent = 'Remove';
+      b.setAttribute('aria-label', 'Remove ' + label + ' of ' + who);
+      b.addEventListener('click', function () { askWhy(f, label, b); });
+      return b;
+    };
+    var askWhy = function (f, label, b) {
+      var old = box.querySelector('.edoc-why');
+      if (old) old.remove();
+      var why = document.createElement('div');
+      why.className = 'edoc-why';
+      var l = document.createElement('label');
+      var input = document.createElement('input');
+      input.id = 'edoc-why-' + r.ref;
+      input.maxLength = 300;
+      input.placeholder = 'For example: supporting document uploaded under contracts';
+      l.htmlFor = input.id;
+      l.textContent = 'Why must "' + label + '" (' + EMP_KINDS.filter(function (k) { return k[0] === f.kind; })[0][1].toLowerCase() + ') be removed?';
+      var go = document.createElement('button');
+      go.type = 'button';
+      go.className = 'btn';
+      go.textContent = 'Remove document';
+      var no = document.createElement('button');
+      no.type = 'button';
+      no.className = 'btn ghost';
+      no.textContent = 'Keep it';
+      var m = document.createElement('span');
+      m.setAttribute('role', 'status');
+      var bar = document.createElement('div');
+      bar.className = 'row';
+      [go, no, m].forEach(function (x) { bar.appendChild(x); });
+      [l, input, bar].forEach(function (x) { why.appendChild(x); });
+      b.closest('ul').after(why);
+      input.focus();
+      input.addEventListener('input', function () { if (m.className === 'err') m.textContent = ''; });
+      no.addEventListener('click', function () { why.remove(); b.focus(); });
+      go.addEventListener('click', function () {
+        var s = session();
+        if (!s) return sessionEnded();
+        var reason = input.value.replace(/\s+/g, ' ').trim();
+        if (reason.length < 5) { m.className = 'err'; m.textContent = 'Give the reason.'; input.focus(); return; }
+        go.disabled = no.disabled = input.disabled = true;
+        m.className = 'muted';
+        m.textContent = 'Removing...';
+        post({ action: 'employee-remove', token: s.token, institution: r.institution, ref: r.ref, file: f.id, reason: reason }).then(function (out) {
+          if (out && out.error === 'auth') return sessionEnded();
+          if (!out || !out.ok) {
+            go.disabled = no.disabled = input.disabled = false;
+            m.className = 'err';
+            m.textContent = (out && out.message) || 'Not removed. Try again.';
+            return;
+          }
+          r.files = r.files.filter(function (x) { return x.id !== f.id; });
+          r.received = receivedOf(r.files);
+          apptChanged(r);
+          var done = document.createElement('div');
+          var fresh = employeeDocs(r, null, done);
+          if (box.isConnected) box.replaceWith(fresh);
+          done.className = 'ok';
+          done.setAttribute('role', 'status');
+          done.textContent = 'Removed. Upload the right document if one is still needed.';
+          fresh.appendChild(done);
+          setTimeout(function () { done.remove(); }, 6000);
+        }, function () {
+          go.disabled = no.disabled = input.disabled = false;
+          m.className = 'err';
+          m.textContent = 'No answer from the system. Refresh the list to see if it was removed before trying again.';
+        });
+      });
+    };
     box.className = 'edocs';
     var cap = document.createElement('div');
     cap.className = 'cap';
@@ -5029,17 +5113,30 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
       mine.forEach(function (f) {
         var a = document.createElement('a');
         a.href = '#';
-        a.textContent = f.kind === 'register' ? monthName(f.detail) : f.detail || f.on.slice(0, 10);
+        // Two uploads of the same kind are told apart by the time they were uploaded.
+        var twin = mine.filter(function (g) { return g.detail === f.detail; }).length > 1;
+        a.textContent = (f.kind === 'register' ? monthName(f.detail) : f.detail || 'Uploaded') +
+          (twin || !f.detail ? ' ' + f.on.slice(0, 16) : '');
         a.title = 'Uploaded by ' + f.by.replace(/ \(.*\)$/, '') + ', ' + f.on + '. Opens in a new tab.';
         a.addEventListener('click', function (e) {
           e.preventDefault();
           openDocument({ action: 'employee-document', institution: r.institution, ref: r.ref, file: f.id });
         });
-        li.appendChild(a);
+        var item = document.createElement('span');
+        item.className = 'edoc-file';
+        item.appendChild(a);
+        if (mayRemove(f)) item.appendChild(removeButton(f, a.textContent));
+        li.appendChild(item);
       });
       ul.appendChild(li);
     });
     box.appendChild(ul);
+    if (r.files.some(mayRemove)) {
+      var hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = 'Click a document to check it. If it is wrong (wrong person or wrong folder), remove it and upload the right one.';
+      box.appendChild(hint);
+    }
 
     var open = document.createElement('button');
     open.type = 'button';
