@@ -1202,6 +1202,10 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
           <option value="No">Switched off or declined</option>
         </select>
       </div>
+      <button class="btn ghost" type="button" id="users-export" disabled title="The users in the list below, with the filters you chose">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
+        <span>Download to Excel</span>
+      </button>
     </div>
     <p class="summary" id="users-status" aria-live="polite" style="margin-top:14px"></p>
     <div class="table-wrap">
@@ -1210,6 +1214,39 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
         <tbody id="users-body"></tbody>
       </table>
     </div>
+    <h2 style="margin-top:26px">Account history (audit)</h2>
+    <p class="sel-note">Everything that happened to the accounts: requests, approvals and declines, password resets, accounts switched off or on,
+      rights and places changed, and downloads of these lists. The District, Local municipality and Facility chosen above also apply here.</p>
+    <div class="filters sel-filters">
+      <div class="field">
+        <label for="uh-search">Search</label>
+        <input type="text" id="uh-search" maxlength="80" placeholder="Name, username or who made the change" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="uh-action">What happened</label>
+        <select id="uh-action"><option value="">Everything</option></select>
+      </div>
+      <div class="field">
+        <label for="uh-from">From</label>
+        <input type="date" id="uh-from">
+      </div>
+      <div class="field">
+        <label for="uh-to">To</label>
+        <input type="date" id="uh-to">
+      </div>
+      <button class="btn ghost" type="button" id="uh-export" disabled title="The account history below, with a summary per administrator, as an audit report">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
+        <span>Audit report (Excel)</span>
+      </button>
+    </div>
+    <p class="summary" id="uh-status" aria-live="polite" style="margin-top:14px"></p>
+    <div class="table-wrap">
+      <table class="users-table">
+        <thead><tr><th>When</th><th>Account</th><th>Place</th><th>What happened</th><th>Detail</th><th>By</th></tr></thead>
+        <tbody id="uh-body"></tbody>
+      </table>
+    </div>
+    <div class="pager"><button class="btn ghost" type="button" id="uh-more" hidden>Show more</button></div>
   </div>
 </main>
 
@@ -2328,6 +2365,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     $('users-search').value = ''; $('users-show').value = '';
     ['users-district', 'users-local', 'users-inst'].forEach(function (id) { $(id).innerHTML = '<option value="">All</option>'; });
     $('users-local-wrap').hidden = $('users-inst-wrap').hidden = true;
+    $('uh-body').innerHTML = ''; $('uh-status').textContent = ''; $('uh-search').value = ''; $('uh-from').value = ''; $('uh-to').value = '';
+    $('uh-action').innerHTML = '<option value="">Everything</option>';
+    $('users-export').disabled = $('uh-export').disabled = true;
     usersAlert('');
   }
   function openUsers() {
@@ -2485,6 +2525,131 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     fillPlaceFilter('users-inst', [['', 'All', inLocal.length], [ONLY_LOCAL, 'Local municipality office', byInst[ONLY_LOCAL] || 0]]
       .concat(Object.keys(byInst).filter(function (k) { return k !== ONLY_LOCAL; }).sort().map(function (k) { return [k, k, byInst[k]]; })), true);
   }
+  var usersShown = [], historyShown = [], historyLimit = 100;
+  function placeWhere() {
+    return [$('users-district'), $('users-local'), $('users-inst')].filter(function (el) { return el.value && !el.closest('[hidden]'); })
+      .map(function (el) { return el.options[el.selectedIndex].text.replace(/ \(\d+\)$/, ''); });
+  }
+  function placeText(u) {
+    if (u.provincial) return 'Provincial (all districts)';
+    if (!u.access) return '';
+    return [u.access, u.local, u.institution || (u.local ? 'Local municipality office' : 'District office')].filter(Boolean).join(' > ');
+  }
+  function userFilters() {
+    var f = placeWhere();
+    if ($('users-search').value.trim()) f.push('search "' + $('users-search').value.trim() + '"');
+    if ($('users-show').value) f.push($('users-show').options[$('users-show').selectedIndex].text);
+    return f.join(', ');
+  }
+  function historyFilters() {
+    var f = placeWhere();
+    if ($('uh-search').value.trim()) f.push('search "' + $('uh-search').value.trim() + '"');
+    if ($('uh-action').value) f.push($('uh-action').value);
+    if ($('uh-from').value) f.push('from ' + $('uh-from').value);
+    if ($('uh-to').value) f.push('to ' + $('uh-to').value);
+    return f.join(', ');
+  }
+  function drawHistory(reset) {
+    if (reset) historyLimit = 100;
+    var all = usersData.history || [];
+    var kinds = {};
+    all.forEach(function (e) { kinds[e.action] = (kinds[e.action] || 0) + 1; });
+    var sel = $('uh-action'), was = sel.value;
+    sel.innerHTML = '<option value="">Everything</option>';
+    Object.keys(kinds).sort().forEach(function (k) { sel.add(new Option(k + ' (' + kinds[k] + ')', k)); });
+    sel.value = kinds[was] ? was : '';
+    var q = $('uh-search').value.trim().toLowerCase(), act = sel.value, from = $('uh-from').value, to = $('uh-to').value;
+    var placed = !!$('users-district').value;
+    historyShown = all.filter(function (e) {
+      if (placed && !(e.username && inPlaceFilter(e))) return false;   // downloads belong to no account
+      if (act && e.action !== act) return false;
+      var day = String(e.on).slice(0, 10);
+      if (from && day < from) return false;
+      if (to && day > to) return false;
+      return !q || [e.username, e.name, e.by, e.detail].join(' ').toLowerCase().indexOf(q) !== -1;
+    });
+    $('uh-export').disabled = !historyShown.length;
+    $('uh-status').textContent = historyShown.length + (historyShown.length === 1 ? ' event' : ' events');
+    var tb = $('uh-body');
+    tb.innerHTML = '';
+    historyShown.slice(0, historyLimit).forEach(function (e) {
+      var tr = document.createElement('tr');
+      tr.appendChild(uText('td', e.on, 'nowrap'));
+      var acc = document.createElement('td');
+      if (e.username) { acc.appendChild(uText('strong', e.name || e.username)); acc.appendChild(uText('div', e.username, 'muted')); }
+      else acc.appendChild(uText('span', 'User list', 'muted'));
+      tr.appendChild(acc);
+      tr.appendChild(uText('td', placeText(e)));
+      tr.appendChild(uText('td', e.action));
+      tr.appendChild(uText('td', e.detail));
+      tr.appendChild(uText('td', e.by.replace(/ \(.*\)$/, '')));
+      tb.appendChild(tr);
+    });
+    $('uh-more').hidden = historyShown.length <= historyLimit;
+  }
+  function logUserDownload(what, rows, filters) {
+    var s = session();
+    if (s) post({ action: 'user-download', token: s.token, what: what, rows: rows, filters: filters }).catch(function () {});
+  }
+  function exportUsers() {
+    var yes = function (v) { return v ? 'Yes' : 'No'; };
+    var place = function (u) { return u.provincial ? '' : u.institution || (u.local ? 'Local municipality office' : 'District office'); };
+    var status = function (u) { return u.status === 'Yes' ? 'Active' : /declined/.test(u.approvedBy) ? 'Declined' : 'Switched off'; };
+    var rows = usersShown.map(function (u) {
+      return [u.username, u.title, u.name, u.provincial ? 'Provincial (all districts)' : u.access, u.local, place(u), status(u),
+        u.persal, u.job, u.office, u.cell, u.work, u.email, yes(u.selection), yes(u.upload || u.selection), yes(u.admin),
+        u.requestedOn, u.paperForm, u.approvedBy, u.approvedOn, u.lastSignIn];
+    });
+    var per = {};
+    usersShown.forEach(function (u) {
+      var k = [u.provincial ? 'Provincial (all districts)' : u.access, u.local, place(u)].join('|');
+      var t = per[k] = per[k] || [0, 0, 0, 0];
+      if (u.status === 'Yes') t[0]++; else t[1]++;
+      if (u.upload || u.selection) t[2]++;
+      if (u.selection) t[3]++;
+    });
+    var summary = Object.keys(per).sort().map(function (k) { return k.split('|').concat(per[k].map(String)); });
+    var scope = placeWhere().join(' > ') || 'All users';
+    downloadBlob(buildXlsx({
+      sheet: 'Users', title: 'EPWP users', scope: scope,
+      top: [['EPWP users: ' + scope], ['Filters: ' + (userFilters() || 'none') + '. Downloaded ' + new Date().toLocaleString('en-ZA') + ' by ' + session().name +
+        '. Holds staff contact details: keep it confidential.'], []],
+      headers: ['Username', 'Title', 'Full name', 'District', 'Local municipality', 'Facility', 'Account', 'Persal number', 'Job title',
+        'Office', 'Cellphone', 'Work phone', 'Email', 'Selection access', 'Upload access', 'User administrator', 'Requested on',
+        'Paper form received', 'Approved or declined by', 'On', 'Last sign-in'],
+      rows: rows,
+      after: [{ sheet: 'Summary', headers: ['District', 'Local municipality', 'Facility', 'Active', 'Switched off or declined',
+        'May upload', 'Selection access'], rows: summary, numeric: [0, 0, 0, 1, 1, 1, 1] }]
+    }), 'EPWP_Users_' + fileSafe(scope) + '_' + todayIso() + '.xlsx');
+    logUserDownload('users', rows.length, userFilters());
+  }
+  function exportHistory() {
+    var rows = historyShown.map(function (e) {
+      return [e.on, e.username, e.name, placeText(e), e.action, e.detail, e.by, e.source];
+    });
+    var per = {};
+    historyShown.forEach(function (e) {
+      var who = e.by || 'Unknown';
+      var t = per[who] = per[who] || {};
+      t[e.action] = (t[e.action] || 0) + 1;
+    });
+    var acts = Object.keys(historyShown.reduce(function (o, e) { o[e.action] = 1; return o; }, {})).sort();
+    var summary = Object.keys(per).sort().map(function (who) {
+      var t = per[who];
+      return [who].concat(acts.map(function (a) { return String(t[a] || 0); }),
+        [String(acts.reduce(function (n, a) { return n + (t[a] || 0); }, 0))]);
+    });
+    var scope = placeWhere().join(' > ') || 'All users';
+    downloadBlob(buildXlsx({
+      sheet: 'History', title: 'EPWP user account audit report', scope: scope,
+      top: [['EPWP user account audit report: ' + scope], ['Filters: ' + (historyFilters() || 'none') + '. Downloaded ' +
+        new Date().toLocaleString('en-ZA') + ' by ' + session().name + '. Newest first.'], []],
+      headers: ['When', 'Username', 'Full name', 'Place', 'What happened', 'Detail', 'By', 'Recorded in'],
+      rows: rows, wrap: [0, 0, 0, 0, 0, 1, 0, 0],
+      after: [{ sheet: 'Summary', headers: ['By'].concat(acts, ['Total']), rows: summary, numeric: [0].concat(acts.map(function () { return 1; }), [1]) }]
+    }), 'EPWP_User_audit_' + fileSafe(scope) + '_' + todayIso() + '.xlsx');
+    logUserDownload('history', rows.length, historyFilters());
+  }
   function inPlaceFilter(u) {
     var dist = $('users-district').value, local = $('users-local').value, inst = $('users-inst').value;
     if (!dist) return true;
@@ -2509,9 +2674,11 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
     // Province first, then district, local municipality office and facility.
     var rank = function (u) { return u.provincial ? '0' : '1' + u.access + '|' + (u.local || '') + '|' + (u.institution || ''); };
     list.sort(function (a, b) { return rank(a).localeCompare(rank(b)) || a.name.localeCompare(b.name); });
-    var where = [$('users-district'), $('users-local'), $('users-inst')].filter(function (el) { return el.value && !el.closest('[hidden]'); })
-      .map(function (el) { return el.options[el.selectedIndex].text.replace(/ \(\d+\)$/, ''); });
+    var where = placeWhere();
+    usersShown = list;
+    $('users-export').disabled = !list.length;
     $('users-status').textContent = list.length + (list.length === 1 ? ' user' : ' users') + (where.length ? ': ' + where.join(' > ') : '');
+    drawHistory(true);
     var tb = $('users-body');
     tb.innerHTML = '';
     list.forEach(function (u) { tb.appendChild(userRow(u)); });
@@ -2619,6 +2786,11 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(18,138,74,.3
   $('users-district').addEventListener('change', function () { $('users-local').value = ''; $('users-inst').value = ''; if (usersData) drawUserList(); });
   $('users-local').addEventListener('change', function () { $('users-inst').value = ''; if (usersData) drawUserList(); });
   $('users-inst').addEventListener('change', function () { if (usersData) drawUserList(); });
+  $('users-export').addEventListener('click', function () { if (usersData) exportUsers(); });
+  $('uh-export').addEventListener('click', function () { if (usersData) exportHistory(); });
+  ['uh-search', 'uh-from', 'uh-to'].forEach(function (id) { $(id).addEventListener('input', function () { if (usersData) drawHistory(true); }); });
+  $('uh-action').addEventListener('change', function () { if (usersData) drawHistory(true); });
+  $('uh-more').addEventListener('click', function () { historyLimit += 200; drawHistory(false); });
 
   /* ---------- staff: view applications ---------- */
   var listOffset = 0, listLoaded = false, listSeq = 0, listFilters = {};

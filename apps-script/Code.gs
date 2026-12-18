@@ -1655,6 +1655,7 @@ function doPost(e) {
       case 'user-decide': return json_(userDecide_(data, sessionUser_(data.token)));
       case 'user-reset': return json_(userReset_(data, sessionUser_(data.token)));
       case 'user-update': return json_(userUpdate_(data, sessionUser_(data.token)));
+      case 'user-download': return json_(userDownload_(data, sessionUser_(data.token)));
       case 'logout': return json_(logout_(data));
       case 'lookup': return json_(lookup_(data));
       case 'capture': return json_(saveApplication_(data, sessionUser_(data.token)));
@@ -2159,15 +2160,20 @@ function userRows_() {
   return rows.map(function (r, i) {
     var decided = raw[i][UCOL['Approved on'] - 1] || raw[i][UCOL['Requested on'] - 1];
     var get = function (h) { return String(r[UCOL[h] - 1] || '').trim(); };
+    // Dates always as yyyy-MM-dd HH:mm, whatever the cell's format (for sorting and the date filters).
+    var when = function (h) {
+      var v = raw[i][UCOL[h] - 1];
+      return v instanceof Date ? Utilities.formatDate(v, TIME_ZONE, 'yyyy-MM-dd HH:mm') : get(h);
+    };
     var access = get('District');
     var status = get('Active');
     return {
       row: i + 2, username: get('Username').toLowerCase(), name: get('Full name'), title: get('Title'), access: access,
       provincial: access.toLowerCase() === PROVINCIAL.toLowerCase(), local: get('Local municipality'), institution: get('Institution'),
       status: status === PENDING ? PENDING : yes(status) ? 'Yes' : 'No', persal: get('Persal number'), job: get('Job title'),
-      office: get('Office'), work: get('Work phone'), cell: get('Cellphone'), email: get('Email'), requestedOn: get('Requested on'),
-      paperForm: get('Paper form received'), approvedBy: get('Approved by'), approvedOn: get('Approved on'),
-      lastSignIn: get('Last sign-in'), selection: yes(get('Selection access')), upload: yes(get('Upload access')),
+      office: get('Office'), work: get('Work phone'), cell: get('Cellphone'), email: get('Email'), requestedOn: when('Requested on'),
+      paperForm: get('Paper form received'), approvedBy: get('Approved by'), approvedOn: when('Approved on'),
+      lastSignIn: when('Last sign-in'), selection: yes(get('Selection access')), upload: yes(get('Upload access')),
       admin: yes(get('User admin')) && access.toLowerCase() === PROVINCIAL.toLowerCase(),
       declined: status !== PENDING && !yes(status) && /\(declined\)/i.test(get('Approved by')),
       decidedOn: decided instanceof Date ? decided.getTime() : decided ? new Date(decided).getTime() || 0 : 0
@@ -2197,10 +2203,62 @@ function usersList_(data, user) {
   if (no) return no;
   // Requests declined before USERS_DECLINED_SHOWN_FROM only confuse: they are left off (they stay in the Sheet).
   var from = USERS_DECLINED_SHOWN_FROM.getTime();
-  var list = userRows_().filter(function (u) { return !(u.declined && u.decidedOn < from); })
+  var all = userRows_();
+  var list = all.filter(function (u) { return !(u.declined && u.decidedOn < from); })
     .map(function (u) { delete u.row; delete u.decidedOn; return u; });
   return { ok: true, users: list, pending: list.filter(function (u) { return u.status === PENDING; }).length,
-    me: user.username, places: placeList_() };
+    me: user.username, places: placeList_(), history: userHistory_(all) };
+}
+
+/**
+ * Everything that happened to the accounts, newest first: every change in the User Accounts Log, and
+ * from the Users tab what happened before that log existed (the request, and an approval, decline or
+ * account made in the Sheet). Each event carries the account's place now, for the place filters.
+ */
+function userHistory_(users) {
+  var byName = {};
+  users.forEach(function (u) { byName[u.username] = u; });
+  var fmt = function (v) { return v instanceof Date ? Utilities.formatDate(v, TIME_ZONE, 'yyyy-MM-dd HH:mm') : String(v || ''); };
+  var events = [], decided = {};
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(USER_LOG_SHEET);
+  var n = sheet ? sheet.getLastRow() - 1 : 0;
+  (n > 0 ? sheet.getRange(2, 1, n, USER_LOG_HEADERS.length).getValues() : []).forEach(function (r) {
+    var name = String(r[2] || '').trim().toLowerCase(), action = String(r[3] || '');
+    if (action === 'Approved' || action === 'Declined') decided[name] = 1;
+    events.push({ on: fmt(r[0]), by: String(r[1] || ''), username: name, action: action, detail: String(r[4] || ''), source: 'Users page' });
+  });
+  users.forEach(function (u) {
+    if (u.requestedOn) {
+      events.push({ on: u.requestedOn, by: u.name + ' (' + u.username + ')', username: u.username, action: 'Requested an account',
+        detail: 'Asked for ' + u.access + (u.provincial ? '' : ', ' + (u.institution || (u.local ? u.local + ' (local municipality office)' : 'district office'))),
+        source: 'Users tab' });
+    }
+    if (u.approvedOn && !decided[u.username]) {
+      var added = /added by administrator/i.test(u.approvedBy);
+      events.push({ on: u.approvedOn, by: u.approvedBy.replace(/ \((declined|added by administrator)\)$/i, ''), username: u.username,
+        action: added ? 'Account made in the Sheet' : u.declined ? 'Declined' : 'Approved',
+        detail: added ? '' : 'In the Sheet' + (u.paperForm === 'Yes' ? '; signed paper form received' : ''), source: 'Users tab' });
+    }
+  });
+  events.forEach(function (e) {
+    var u = byName[e.username];
+    e.name = u ? u.name : '';
+    e.access = u ? u.access : ''; e.local = u ? u.local : ''; e.institution = u ? u.institution : '';
+    e.provincial = !!(u && u.provincial);
+  });
+  events.sort(function (a, b) { return a.on < b.on ? 1 : a.on > b.on ? -1 : 0; });
+  return events;
+}
+
+/** Logs that a user administrator downloaded the user list or the account history (they hold staff contact details). */
+function userDownload_(data, user) {
+  var no = notUserAdmin_(user);
+  if (no) return no;
+  var what = data.what === 'history' ? 'account history' : 'user list';
+  var detail = 'Downloaded the ' + what + ' to Excel: ' + Math.max(0, Math.floor(Number(data.rows) || 0)) + ' rows' +
+    (data.filters ? ' (' + String(data.filters).slice(0, 200) + ')' : '');
+  withLock_(function () { logUserChange_(user, '', 'Downloaded', detail); });
+  return { ok: true };
 }
 
 /** Approves or declines an account request. Approving needs the signed paper form. The person is emailed. */
